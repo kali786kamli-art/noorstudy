@@ -8,8 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,23 +23,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -60,16 +73,20 @@ fun NoorStudyApp(
     uiState: NoorStudyUiState,
     messages: SharedFlow<Int>,
     onSelectTab: (NoorTab) -> Unit,
-    onSaveCountdown: (name: String, dateIsoLocal: String) -> Unit,
+    onUpdateMainCountdown: (name: String, dateIsoLocal: String) -> Unit,
+    onAddCountdownEvent: (name: String, dateIsoLocal: String) -> Unit,
+    onDeleteCountdownEvent: (Long) -> Unit,
     onRingStudyBell: () -> Unit,
+    onToggleSound: () -> Unit,
+    onSetSoundEnabled: (Boolean) -> Unit,
+    onSaveProfile: (name: String, goal: String) -> Unit,
+    onResetAllData: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onSelectFilter: (String) -> Unit,
     onAddCategory: (String) -> Unit,
-    onAddNote: (category: String, text: String) -> Unit,
-    onDeleteNote: (Long) -> Unit,
-    onSaveProfile: (name: String, goal: String) -> Unit,
-    onToggleSound: (Boolean) -> Unit,
-    onToggleLightMode: (Boolean) -> Unit,
-    onResetAllData: () -> Unit
+    onDeleteCategory: (String) -> Unit,
+    onSaveNote: (existingId: Long?, category: String, title: String, text: String) -> Unit,
+    onDeleteNote: (Long) -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
     val context = LocalContext.current
@@ -90,11 +107,21 @@ fun NoorStudyApp(
     }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = colors.bgPrimary,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(colors.canvasTop, colors.canvasBottom)
+                )
+            ),
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            NoorStudyHeader(userBadge = uiState.headerUserBadge)
+            NoorStudyHeader(
+                dateText = uiState.headerDateText,
+                currentStreak = uiState.streakStats.currentStreak,
+                onClickStreakBadge = { onSelectTab(NoorTab.BELL) }
+            )
         },
         bottomBar = {
             NoorStudyBottomNav(
@@ -106,9 +133,9 @@ fun NoorStudyApp(
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = colors.bgCard,
+                    containerColor = colors.cardSurface,
                     contentColor = colors.textPrimary,
-                    actionColor = colors.accent
+                    actionColor = colors.gold
                 )
             }
         }
@@ -123,39 +150,51 @@ fun NoorStudyApp(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 500.dp)
+                    .widthIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
                 AnimatedContent(
                     targetState = uiState.activeTab,
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(250)) +
-                            slideInVertically(animationSpec = tween(250)) { 12 })
-                            .togetherWith(fadeOut(animationSpec = tween(150)))
+                        (fadeIn(animationSpec = tween(220)) +
+                            slideInVertically(animationSpec = tween(220)) { 10 })
+                            .togetherWith(fadeOut(animationSpec = tween(140)))
                     },
                     label = "tab_content"
                 ) { tab ->
                     when (tab) {
                         NoorTab.TIMER -> TimerScreen(
                             eventName = uiState.eventName,
+                            eventDateIso = uiState.eventDateIso,
                             countdown = uiState.countdown,
-                            onSaveCountdown = onSaveCountdown
+                            otherEvents = uiState.otherEvents,
+                            onUpdateMainCountdown = onUpdateMainCountdown,
+                            onAddEvent = onAddCountdownEvent,
+                            onDeleteEvent = onDeleteCountdownEvent
                         )
 
                         NoorTab.BELL -> StudyBellScreen(
-                            streak = uiState.streak,
-                            isTappedToday = uiState.isTappedToday,
-                            onRingStudyBell = onRingStudyBell
+                            currentStreak = uiState.streakStats.currentStreak,
+                            bestStreak = uiState.streakStats.bestStreak,
+                            totalDays = uiState.streakStats.totalDays,
+                            isTappedToday = uiState.streakStats.isTappedToday,
+                            soundEnabled = uiState.soundEnabled,
+                            last7Days = uiState.streakStats.last7Days,
+                            onRingStudyBell = onRingStudyBell,
+                            onToggleSound = onToggleSound
                         )
 
                         NoorTab.NOTES -> NotepadScreen(
                             categories = uiState.categories,
                             notes = uiState.notes,
                             activeFilter = uiState.activeFilter,
+                            searchQuery = uiState.searchQuery,
+                            onSearchQueryChange = onSearchQueryChange,
                             onSelectFilter = onSelectFilter,
                             onAddCategory = onAddCategory,
-                            onAddNote = onAddNote,
+                            onDeleteCategory = onDeleteCategory,
+                            onSaveNote = onSaveNote,
                             onDeleteNote = onDeleteNote
                         )
 
@@ -163,10 +202,8 @@ fun NoorStudyApp(
                             userName = uiState.userName,
                             userGoal = uiState.userGoal,
                             soundEnabled = uiState.soundEnabled,
-                            lightMode = uiState.lightMode,
                             onSaveProfile = onSaveProfile,
-                            onToggleSound = onToggleSound,
-                            onToggleLightMode = onToggleLightMode,
+                            onSetSoundEnabled = onSetSoundEnabled,
                             onResetAllData = onResetAllData
                         )
                     }
@@ -178,41 +215,87 @@ fun NoorStudyApp(
 }
 
 @Composable
-private fun NoorStudyHeader(userBadge: String) {
+private fun NoorStudyHeader(
+    dateText: String,
+    currentStreak: Int,
+    onClickStreakBadge: () -> Unit
+) {
     val colors = NoorStudyThemeTokens.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.bgCard)
+            .background(colors.barSurface)
             .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.accent,
-                letterSpacing = 0.5.sp,
-                modifier = Modifier.testTag("header_title")
-            )
-            Text(
-                text = userBadge,
-                fontSize = 13.5.sp,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.gold),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DarkMode,
+                        contentDescription = stringResource(R.string.cd_app_logo),
+                        tint = colors.textOnGold,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        color = colors.textPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("header_title")
+                    )
+                    Text(
+                        text = dateText,
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("header_date")
+                    )
+                }
+            }
+
+            Row(
                 modifier = Modifier
-                    .padding(start = 12.dp)
-                    .testTag("header_user_badge")
-            )
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.buttonSurface)
+                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                    .clickable(onClick = onClickStreakBadge)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("header_streak_badge"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(text = "\uD83D\uDD25", fontSize = 14.sp)
+                Text(
+                    text = currentStreak.toString(),
+                    color = colors.goldBright,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
     }
 }
 
@@ -225,84 +308,92 @@ private fun NoorStudyBottomNav(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.bgCard)
+            .background(colors.barSurface)
             .navigationBarsPadding()
     ) {
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BottomNavItem(
-                emoji = "\u23F3",
+            BottomNavTab(
+                icon = Icons.Outlined.Schedule,
                 label = stringResource(R.string.nav_timer),
                 active = activeTab == NoorTab.TIMER,
                 onClick = { onSelectTab(NoorTab.TIMER) },
-                testTag = "nav_timer"
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_timer")
             )
-            BottomNavItem(
-                emoji = "\uD83D\uDD14",
+            BottomNavTab(
+                icon = Icons.Outlined.Notifications,
                 label = stringResource(R.string.nav_bell),
                 active = activeTab == NoorTab.BELL,
                 onClick = { onSelectTab(NoorTab.BELL) },
-                testTag = "nav_bell"
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_bell")
             )
-            BottomNavItem(
-                emoji = "\uD83D\uDCDD",
+            BottomNavTab(
+                icon = Icons.Outlined.EditNote,
                 label = stringResource(R.string.nav_notes),
                 active = activeTab == NoorTab.NOTES,
                 onClick = { onSelectTab(NoorTab.NOTES) },
-                testTag = "nav_notes"
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_notes")
             )
-            BottomNavItem(
-                emoji = "\uD83D\uDC64",
+            BottomNavTab(
+                icon = Icons.Outlined.AccountCircle,
                 label = stringResource(R.string.nav_profile),
                 active = activeTab == NoorTab.PROFILE,
                 onClick = { onSelectTab(NoorTab.PROFILE) },
-                testTag = "nav_profile"
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_profile")
             )
         }
     }
 }
 
 @Composable
-private fun BottomNavItem(
-    emoji: String,
+private fun BottomNavTab(
+    icon: ImageVector,
     label: String,
     active: Boolean,
     onClick: () -> Unit,
-    testTag: String
+    modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
-    val contentColor = if (active) colors.accent else colors.textSecondary
-    val interactionSource = remember { MutableInteractionSource() }
+    val contentColor = if (active) colors.gold else colors.textSecondary
+    val pillColor = if (active) colors.navActivePill else Color.Transparent
 
     Column(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(bounded = false, color = colors.accent),
-                onClick = onClick
-            )
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .testTag(testTag),
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(pillColor)
+            .clickable(onClick = onClick)
+            .defaultMinSize(minHeight = 52.dp)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = emoji,
-            fontSize = 19.sp
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp)
         )
         Text(
             text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.5.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = contentColor,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

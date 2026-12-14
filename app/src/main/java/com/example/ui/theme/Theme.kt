@@ -1,10 +1,7 @@
 package com.example.ui.theme
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -13,46 +10,53 @@ import androidx.compose.ui.graphics.Color
 
 @Immutable
 data class NoorStudyPalette(
-    val bgPrimary: Color,
-    val bgCard: Color,
-    val bgInput: Color,
-    val textPrimary: Color,
-    val textSecondary: Color,
-    val accent: Color,
-    val accentHover: Color,
-    val success: Color,
-    val danger: Color,
-    val border: Color,
-    val onAccent: Color = PureWhite
+    val canvasTop: Color = EmeraldCanvasTop,
+    val canvasBottom: Color = EmeraldCanvasBottom,
+    val barSurface: Color = EmeraldBarSurface,
+    val barDivider: Color = EmeraldBarDivider,
+    val heroTop: Color = EmeraldHeroTop,
+    val heroBottom: Color = EmeraldHeroBottom,
+    val heroBorder: Color = EmeraldHeroBorder,
+    val cardSurface: Color = EmeraldCardSurface,
+    val cardBorder: Color = EmeraldCardBorder,
+    val deepInset: Color = EmeraldDeepInset,
+    val insetBorder: Color = EmeraldInsetBorder,
+    val navActivePill: Color = EmeraldNavActivePill,
+    val buttonSurface: Color = EmeraldButtonSurface,
+    val buttonBorder: Color = EmeraldButtonBorder,
+    val checkFill: Color = EmeraldCheckFill,
+    val gold: Color = GoldAccent,
+    val goldBright: Color = GoldBright,
+    val goldBadgeFill: Color = GoldBadgeFill,
+    val goldBadgeBorder: Color = GoldBadgeBorder,
+    val emerald: Color = MintEmeraldAccent,
+    val danger: Color = DangerRed,
+    val textPrimary: Color = TextWhite,
+    val textBody: Color = TextBodySoft,
+    val textSecondary: Color = TextSage,
+    val textMuted: Color = TextSageMuted,
+    val textOnGold: Color = TextOnGold
 )
 
-private val DarkPalette = NoorStudyPalette(
-    bgPrimary = DarkBgPrimary,
-    bgCard = DarkBgCard,
-    bgInput = DarkBgInput,
-    textPrimary = DarkTextPrimary,
-    textSecondary = DarkTextSecondary,
-    accent = DarkAccent,
-    accentHover = DarkAccentHover,
-    success = DarkSuccess,
-    danger = DarkDanger,
-    border = DarkBorder
+private val EmeraldDarkPalette = NoorStudyPalette()
+
+private val EmeraldDarkColorScheme = darkColorScheme(
+    primary = GoldAccent,
+    onPrimary = TextOnGold,
+    secondary = MintEmeraldAccent,
+    onSecondary = TextOnGold,
+    background = EmeraldCanvasBottom,
+    onBackground = TextWhite,
+    surface = EmeraldCardSurface,
+    onSurface = TextWhite,
+    surfaceVariant = EmeraldDeepInset,
+    onSurfaceVariant = TextSage,
+    outline = EmeraldCardBorder,
+    error = DangerRed,
+    onError = TextWhite
 )
 
-private val LightPalette = NoorStudyPalette(
-    bgPrimary = LightBgPrimary,
-    bgCard = LightBgCard,
-    bgInput = LightBgInput,
-    textPrimary = LightTextPrimary,
-    textSecondary = LightTextSecondary,
-    accent = LightAccent,
-    accentHover = LightAccentHover,
-    success = LightSuccess,
-    danger = LightDanger,
-    border = LightBorder
-)
-
-val LocalNoorStudyColors = staticCompositionLocalOf { DarkPalette }
+val LocalNoorStudyColors = staticCompositionLocalOf { EmeraldDarkPalette }
 
 object NoorStudyThemeTokens {
     val colors: NoorStudyPalette
@@ -61,63 +65,11 @@ object NoorStudyThemeTokens {
 
 @Composable
 fun NoorStudyTheme(
-    lightMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val target = if (lightMode) LightPalette else DarkPalette
-    val animSpec = tween<Color>(durationMillis = 300)
-
-    val animatedPalette = NoorStudyPalette(
-        bgPrimary = animateColorAsState(target.bgPrimary, animSpec, label = "bgPrimary").value,
-        bgCard = animateColorAsState(target.bgCard, animSpec, label = "bgCard").value,
-        bgInput = animateColorAsState(target.bgInput, animSpec, label = "bgInput").value,
-        textPrimary = animateColorAsState(target.textPrimary, animSpec, label = "textPrimary").value,
-        textSecondary = animateColorAsState(target.textSecondary, animSpec, label = "textSecondary").value,
-        accent = animateColorAsState(target.accent, animSpec, label = "accent").value,
-        accentHover = animateColorAsState(target.accentHover, animSpec, label = "accentHover").value,
-        success = animateColorAsState(target.success, animSpec, label = "success").value,
-        danger = animateColorAsState(target.danger, animSpec, label = "danger").value,
-        border = animateColorAsState(target.border, animSpec, label = "border").value,
-        onAccent = PureWhite
-    )
-
-    val colorScheme = if (lightMode) {
-        lightColorScheme(
-            primary = animatedPalette.accent,
-            onPrimary = PureWhite,
-            secondary = animatedPalette.success,
-            onSecondary = PureWhite,
-            background = animatedPalette.bgPrimary,
-            onBackground = animatedPalette.textPrimary,
-            surface = animatedPalette.bgCard,
-            onSurface = animatedPalette.textPrimary,
-            surfaceVariant = animatedPalette.bgInput,
-            onSurfaceVariant = animatedPalette.textSecondary,
-            outline = animatedPalette.border,
-            error = animatedPalette.danger,
-            onError = PureWhite
-        )
-    } else {
-        darkColorScheme(
-            primary = animatedPalette.accent,
-            onPrimary = PureWhite,
-            secondary = animatedPalette.success,
-            onSecondary = PureWhite,
-            background = animatedPalette.bgPrimary,
-            onBackground = animatedPalette.textPrimary,
-            surface = animatedPalette.bgCard,
-            onSurface = animatedPalette.textPrimary,
-            surfaceVariant = animatedPalette.bgInput,
-            onSurfaceVariant = animatedPalette.textSecondary,
-            outline = animatedPalette.border,
-            error = animatedPalette.danger,
-            onError = PureWhite
-        )
-    }
-
-    CompositionLocalProvider(LocalNoorStudyColors provides animatedPalette) {
+    CompositionLocalProvider(LocalNoorStudyColors provides EmeraldDarkPalette) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = EmeraldDarkColorScheme,
             typography = NoorStudyTypography,
             content = content
         )

@@ -6,8 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [NoteEntity::class, CategoryEntity::class],
-    version = 1,
+    entities = [
+        NoteEntity::class,
+        CategoryEntity::class,
+        CountdownEventEntity::class,
+        StudyCheckInEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class NoorStudyDatabase : RoomDatabase() {
@@ -23,7 +28,10 @@ abstract class NoorStudyDatabase : RoomDatabase() {
                     context.applicationContext,
                     NoorStudyDatabase::class.java,
                     "noorstudy_db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

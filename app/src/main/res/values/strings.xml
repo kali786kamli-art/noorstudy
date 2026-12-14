@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">NoorStudy</string>
     <string name="default_user_name">Student</string>
-    <string name="default_event_name">Ramazan Countdown</string>
 
     <!-- Bottom Nav -->
     <string name="nav_timer">Timer</string>
@@ -10,55 +9,83 @@
     <string name="nav_profile">Profile</string>
 
     <!-- Timer Tab -->
-    <string name="label_days">Days</string>
-    <string name="label_hours">Hours</string>
-    <string name="label_mins">Mins</string>
-    <string name="label_secs">Secs</string>
-    <string name="customize_countdown_title">Customize Countdown</string>
+    <string name="default_event_name">Ramazan Countdown</string>
+    <string name="badge_live_countdown">Live Countdown</string>
+    <string name="btn_edit_timer">Edit Timer</string>
+    <string name="label_target_prefix">Target: %1$s</string>
+    <string name="label_days">DAYS</string>
+    <string name="label_hours">HOURS</string>
+    <string name="label_mins">MINS</string>
+    <string name="label_secs">SECS</string>
+    <string name="section_other_countdowns">OTHER COUNTDOWNS</string>
+    <string name="btn_add_event">Add Event</string>
+    <string name="empty_other_countdowns">No extra countdowns yet. Tap "+ Add Event" to add one.</string>
+    <string name="countdown_ended">Ended</string>
+    <string name="dialog_edit_timer_title">Edit Main Countdown</string>
+    <string name="dialog_add_event_title">Add Countdown Event</string>
     <string name="placeholder_event_name">Event Name (e.g. Ramazan, Exam)</string>
     <string name="placeholder_event_date">Select Date &amp; Time</string>
-    <string name="btn_save_countdown">Save Countdown</string>
+    <string name="btn_save">Save</string>
     <string name="msg_select_date_time">Please select a date and time!</string>
+    <string name="msg_enter_event_name">Please enter an event name!</string>
     <string name="msg_countdown_updated">Countdown updated!</string>
-    <string name="dialog_pick_date_title">Select Date</string>
+    <string name="msg_event_added">Event added!</string>
     <string name="dialog_pick_time_title">Select Time</string>
     <string name="action_next">Next</string>
     <string name="action_ok">OK</string>
     <string name="action_cancel">Cancel</string>
+    <string name="cd_delete_event">Delete countdown event</string>
+    <string name="cd_app_logo">NoorStudy logo</string>
 
     <!-- Study Bell Tab -->
-    <string name="daily_study_streak_title">Daily Study Streak</string>
-    <string name="daily_study_streak_subtitle">Raat ko padhai poori karne ke baad ek baar bell tap karein</string>
-    <string name="label_day_streak">DAY STREAK</string>
-    <string name="btn_tap_study_bell">Tap Study Bell</string>
-    <string name="btn_marked_done_today">Marked Done for Today</string>
-    <string name="bell_status_done">Shabash! Aaj ki padhai record ho gayi hai. Kal phir tap karein.</string>
-    <string name="bell_status_pending">Aaj ka streak bachane ke liye tap karein.</string>
+    <string name="bell_overline">DAILY NIGHT STUDY CHECK-IN</string>
+    <string name="bell_title">Tap Study Bell</string>
+    <string name="bell_subtitle">Roz padhai khatam karne ke baad ek baar bell tap karo. Ek din miss hua toh streak 0 se shuru hoga!</string>
+    <string name="bell_ring_completed">COMPLETED\nTODAY</string>
+    <string name="bell_ring_pending">TAP TO\nRING BELL</string>
+    <string name="bell_status_done">Aaj ka Study Done! Great job.</string>
+    <string name="bell_status_pending">Tap the bell to record today\'s study!</string>
+    <string name="stat_current_streak">Current\nStreak</string>
+    <string name="stat_best_streak">Best Streak</string>
+    <string name="stat_total_days">Total Days</string>
+    <string name="last_7_days_title">Last 7 Days</string>
+    <string name="daily_consistency_label">Daily Consistency</string>
+    <string name="cd_toggle_sound">Toggle study bell sound</string>
+    <string name="cd_study_bell_button">Tap study bell</string>
+    <string name="cd_checked_in">Completed study day</string>
 
     <!-- Notepad Tab -->
-    <string name="add_new_note_title">Add New Note</string>
-    <string name="btn_add_folder">+ Folder</string>
+    <string name="placeholder_search_notes">Search notes...</string>
+    <string name="btn_new_note">New Note</string>
+    <string name="label_categories">CATEGORIES</string>
+    <string name="placeholder_new_category">e.g. Ct 3 - Maths</string>
+    <string name="btn_add_short">+ Add</string>
+    <string name="filter_all_notes">All Notes (%1$d)</string>
+    <string name="empty_notes_title">No notes found</string>
+    <string name="empty_notes_subtitle">Tap "+ New Note" to write your study notes in this category.</string>
+    <string name="dialog_new_note_title">New Study Note</string>
+    <string name="dialog_edit_note_title">Edit Study Note</string>
+    <string name="placeholder_note_title">Title (optional)</string>
     <string name="placeholder_note_content">Write your topic or notes here...</string>
     <string name="btn_save_note">Save Note</string>
-    <string name="filter_all">All</string>
-    <string name="empty_notes_message">No notes in this folder yet.</string>
-    <string name="btn_delete_note">Delete</string>
-    <string name="dialog_new_folder_title">New Folder</string>
-    <string name="dialog_new_folder_prompt">Enter new folder/category name (e.g. Ct 3 - Maths):</string>
-    <string name="action_add">Add</string>
     <string name="cd_select_category">Select folder category</string>
+    <string name="cd_delete_category">Delete category</string>
+    <string name="cd_delete_note">Delete note</string>
+    <string name="cd_edit_note">Edit note</string>
+    <string name="cd_search_notes">Search notes</string>
+    <string name="cd_clear_search">Clear search</string>
 
-    <!-- Profile & Settings Tab -->
-    <string name="edit_profile_title">Edit Profile</string>
+    <!-- Profile Tab -->
+    <string name="profile_title">Edit Profile</string>
     <string name="placeholder_your_name">Your Name</string>
     <string name="placeholder_study_goal">Study Goal (e.g. Class 12 / Computer Science)</string>
     <string name="btn_save_profile">Save Profile</string>
     <string name="msg_profile_saved">Profile saved!</string>
     <string name="app_settings_title">App Settings</string>
     <string name="setting_bell_sound">Study Bell Sound</string>
-    <string name="setting_light_mode">Light Mode</string>
     <string name="btn_reset_all_data">Reset All Data</string>
     <string name="dialog_reset_title">Reset All Data</string>
-    <string name="dialog_reset_confirm">Are you sure you want to reset all streaks, notes, and settings?</string>
+    <string name="dialog_reset_confirm">Are you sure you want to reset all streaks, countdowns, notes, and settings?</string>
     <string name="action_reset">Reset</string>
+    <string name="msg_data_reset">All data has been reset.</string>
 </resources>

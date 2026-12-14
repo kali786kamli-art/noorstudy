@@ -2,28 +2,38 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark Mode Palette (:root)
-val DarkBgPrimary = Color(0xFF0B1120)
-val DarkBgCard = Color(0xFF162032)
-val DarkBgInput = Color(0xFF1E293B)
-val DarkTextPrimary = Color(0xFFF8FAFC)
-val DarkTextSecondary = Color(0xFF94A3B8)
-val DarkAccent = Color(0xFFF59E0B)
-val DarkAccentHover = Color(0xFFD97706)
-val DarkSuccess = Color(0xFF10B981)
-val DarkDanger = Color(0xFFEF4444)
-val DarkBorder = Color(0xFF273549)
+// Deep Emerald Night & Warm Amber Gold Palette (matching reference screenshots)
+val EmeraldCanvasTop = Color(0xFF061B14)
+val EmeraldCanvasBottom = Color(0xFF040E0B)
+val EmeraldBarSurface = Color(0xFF061611)
+val EmeraldBarDivider = Color(0xFF123327)
 
-// Light Mode Palette (body.light-mode)
-val LightBgPrimary = Color(0xFFF1F5F9)
-val LightBgCard = Color(0xFFFFFFFF)
-val LightBgInput = Color(0xFFF8FAFC)
-val LightTextPrimary = Color(0xFF0F172A)
-val LightTextSecondary = Color(0xFF475569)
-val LightAccent = Color(0xFF0284C7)
-val LightAccentHover = Color(0xFF0369A1)
-val LightSuccess = Color(0xFF059669)
-val LightDanger = Color(0xFFDC2626)
-val LightBorder = Color(0xFFCBD5E1)
+val EmeraldHeroTop = Color(0xFF0C3B2C)
+val EmeraldHeroBottom = Color(0xFF061F17)
+val EmeraldHeroBorder = Color(0xFF1A5240)
 
-val PureWhite = Color(0xFFFFFFFF)
+val EmeraldCardSurface = Color(0xFF082119)
+val EmeraldCardBorder = Color(0xFF143D2F)
+
+val EmeraldDeepInset = Color(0xFF041510)
+val EmeraldInsetBorder = Color(0xFF12382A)
+
+val EmeraldNavActivePill = Color(0xFF0D3528)
+val EmeraldButtonSurface = Color(0xFF0E4030)
+val EmeraldButtonBorder = Color(0xFF1E5D48)
+
+val EmeraldCheckFill = Color(0xFF0C3D2E)
+
+val GoldAccent = Color(0xFFF5A623)
+val GoldBright = Color(0xFFF5C451)
+val GoldBadgeFill = Color(0xFF282D13)
+val GoldBadgeBorder = Color(0xFF6B5B1E)
+
+val MintEmeraldAccent = Color(0xFF34D399)
+val DangerRed = Color(0xFFEF4444)
+
+val TextWhite = Color(0xFFF8FAFC)
+val TextBodySoft = Color(0xFFD1E7DF)
+val TextSage = Color(0xFF63A18B)
+val TextSageMuted = Color(0xFF4A7F6C)
+val TextOnGold = Color(0xFF05130E)

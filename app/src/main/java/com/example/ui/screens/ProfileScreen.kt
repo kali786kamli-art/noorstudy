@@ -3,15 +3,18 @@ package com.example.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,10 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.components.NoorButton
-import com.example.ui.components.NoorCard
-import com.example.ui.components.NoorCardTitle
-import com.example.ui.components.NoorTextField
+import com.example.ui.components.EmeraldCard
+import com.example.ui.components.EmeraldTextField
+import com.example.ui.components.GoldButton
 import com.example.ui.theme.NoorStudyThemeTokens
 
 @Composable
@@ -39,10 +41,8 @@ fun ProfileScreen(
     userName: String,
     userGoal: String,
     soundEnabled: Boolean,
-    lightMode: Boolean,
     onSaveProfile: (name: String, goal: String) -> Unit,
-    onToggleSound: (Boolean) -> Unit,
-    onToggleLightMode: (Boolean) -> Unit,
+    onSetSoundEnabled: (Boolean) -> Unit,
     onResetAllData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -61,71 +61,101 @@ fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Edit Profile Card
-        NoorCard {
-            NoorCardTitle(text = stringResource(R.string.edit_profile_title))
-            Spacer(modifier = Modifier.height(12.dp))
-            NoorTextField(
+        EmeraldCard(contentPadding = PaddingValues(20.dp)) {
+            Text(
+                text = stringResource(R.string.profile_title),
+                color = colors.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            EmeraldTextField(
                 value = nameInput,
                 onValueChange = { nameInput = it },
                 placeholder = stringResource(R.string.placeholder_your_name),
                 modifier = Modifier.testTag("profile_name_input")
             )
             Spacer(modifier = Modifier.height(10.dp))
-            NoorTextField(
+            EmeraldTextField(
                 value = goalInput,
                 onValueChange = { goalInput = it },
                 placeholder = stringResource(R.string.placeholder_study_goal),
                 modifier = Modifier.testTag("profile_goal_input")
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            NoorButton(
+            Spacer(modifier = Modifier.height(14.dp))
+            GoldButton(
                 onClick = { onSaveProfile(nameInput, goalInput) },
+                cornerRadius = 12.dp,
+                minHeight = 48.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("save_profile_button")
             ) {
                 Text(
                     text = stringResource(R.string.btn_save_profile),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
 
         // App Settings Card
-        NoorCard {
-            NoorCardTitle(text = stringResource(R.string.app_settings_title))
-            Spacer(modifier = Modifier.height(4.dp))
-
-            SettingCheckboxRow(
-                label = stringResource(R.string.setting_bell_sound),
-                checked = soundEnabled,
-                onCheckedChange = onToggleSound,
-                testTag = "setting_sound_checkbox"
+        EmeraldCard(contentPadding = PaddingValues(20.dp)) {
+            Text(
+                text = stringResource(R.string.app_settings_title),
+                color = colors.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
             )
+            Spacer(modifier = Modifier.height(8.dp))
 
-            HorizontalDivider(thickness = 1.dp, color = colors.border)
-
-            SettingCheckboxRow(
-                label = stringResource(R.string.setting_light_mode),
-                checked = lightMode,
-                onCheckedChange = onToggleLightMode,
-                testTag = "setting_theme_checkbox"
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            NoorButton(
-                onClick = { showResetConfirm = true },
-                containerColor = colors.danger,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clickable { onSetSoundEnabled(!soundEnabled) }
+                    .testTag("setting_sound_row"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.setting_bell_sound),
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Switch(
+                    checked = soundEnabled,
+                    onCheckedChange = onSetSoundEnabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.textOnGold,
+                        checkedTrackColor = colors.gold,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.deepInset,
+                        uncheckedBorderColor = colors.insetBorder
+                    ),
+                    modifier = Modifier.testTag("setting_sound_switch")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = { showResetConfirm = true },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.danger,
+                    contentColor = colors.textPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("reset_app_button")
             ) {
                 Text(
                     text = stringResource(R.string.btn_reset_all_data),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -134,7 +164,7 @@ fun ProfileScreen(
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            containerColor = colors.bgCard,
+            containerColor = colors.cardSurface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
@@ -173,41 +203,6 @@ fun ProfileScreen(
                     )
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun SettingCheckboxRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String
-) {
-    val colors = NoorStudyThemeTokens.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clickable { onCheckedChange(!checked) }
-            .testTag("${testTag}_row"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            color = colors.textPrimary
-        )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = CheckboxDefaults.colors(
-                checkedColor = colors.accent,
-                uncheckedColor = colors.border,
-                checkmarkColor = colors.onAccent
-            ),
-            modifier = Modifier.testTag(testTag)
         )
     }
 }

@@ -30,4 +30,23 @@ class ExampleRobolectricTest {
     assertEquals("00", past.mins)
     assertEquals("00", past.secs)
   }
+
+  @Test
+  fun `streak stats calculate current best total and last 7 days`() {
+    val nowMillis = java.util.Calendar.getInstance().apply {
+      set(2026, java.util.Calendar.DECEMBER, 14, 10, 0, 0)
+    }.timeInMillis
+
+    val stats = com.example.ui.NoorStudyViewModel.computeStreakStats(
+      checkInKeys = setOf("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-14"),
+      nowMillis = nowMillis
+    )
+
+    assertEquals(1, stats.currentStreak)
+    assertEquals(3, stats.bestStreak)
+    assertEquals(4, stats.totalDays)
+    assertEquals(true, stats.isTappedToday)
+    assertEquals(7, stats.last7Days.size)
+    assertEquals(true, stats.last7Days.last().isCompleted)
+  }
 }

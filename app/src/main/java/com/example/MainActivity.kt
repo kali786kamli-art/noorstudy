@@ -6,7 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -25,33 +24,25 @@ class MainActivity : ComponentActivity() {
             val viewModel: NoorStudyViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-            SideEffect {
-                val barStyle = if (uiState.lightMode) {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                }
-                enableEdgeToEdge(
-                    statusBarStyle = barStyle,
-                    navigationBarStyle = barStyle
-                )
-            }
-
-            NoorStudyTheme(lightMode = uiState.lightMode) {
+            NoorStudyTheme {
                 NoorStudyApp(
                     uiState = uiState,
                     messages = viewModel.messages,
                     onSelectTab = viewModel::selectTab,
-                    onSaveCountdown = viewModel::updateCountdown,
+                    onUpdateMainCountdown = viewModel::updateMainCountdown,
+                    onAddCountdownEvent = viewModel::addCountdownEvent,
+                    onDeleteCountdownEvent = viewModel::deleteCountdownEvent,
                     onRingStudyBell = viewModel::ringStudyBell,
+                    onToggleSound = viewModel::toggleSound,
+                    onSetSoundEnabled = viewModel::setSoundEnabled,
+                    onSaveProfile = viewModel::saveProfile,
+                    onResetAllData = viewModel::resetAllData,
+                    onSearchQueryChange = viewModel::updateSearchQuery,
                     onSelectFilter = viewModel::selectFilter,
                     onAddCategory = viewModel::addCategory,
-                    onAddNote = viewModel::addNote,
-                    onDeleteNote = viewModel::deleteNote,
-                    onSaveProfile = viewModel::saveProfile,
-                    onToggleSound = viewModel::setSoundEnabled,
-                    onToggleLightMode = viewModel::setLightMode,
-                    onResetAllData = viewModel::resetAllData
+                    onDeleteCategory = viewModel::deleteCategory,
+                    onSaveNote = viewModel::saveNote,
+                    onDeleteNote = viewModel::deleteNote
                 )
             }
         }

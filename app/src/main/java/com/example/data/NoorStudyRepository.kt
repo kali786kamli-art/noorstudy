@@ -1,9 +1,11 @@
 package com.example.data
 
 import com.example.data.local.CategoryEntity
+import com.example.data.local.CountdownEventEntity
 import com.example.data.local.NoorStudyDao
 import com.example.data.local.NoorStudyPreferences
 import com.example.data.local.NoteEntity
+import com.example.data.local.StudyCheckInEntity
 import com.example.data.local.UserPreferencesData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -19,22 +21,81 @@ class NoorStudyRepository(
             "Ct 2 - Chemistry",
             "General"
         )
+
+        val DEFAULT_EVENTS = listOf(
+            CountdownEventEntity(
+                name = "Final Board Exams",
+                targetDateIso = "2027-03-01T09:00:00",
+                createdAt = 1L
+            ),
+            CountdownEventEntity(
+                name = "Exam",
+                targetDateIso = "2026-12-21T09:00:00",
+                createdAt = 2L
+            )
+        )
     }
 
     val preferencesFlow: Flow<UserPreferencesData> = preferences.preferencesFlow
-
     val notesFlow: Flow<List<NoteEntity>> = dao.getAllNotes()
-
     val categoriesFlow: Flow<List<String>> = dao.getAllCategories().map { list ->
         list.map { it.name }
     }
+    val eventsFlow: Flow<List<CountdownEventEntity>> = dao.getAllEvents()
+    val checkInDateKeysFlow: Flow<Set<String>> = dao.getAllCheckIns().map { list ->
+        list.map { it.dateKey }.toSet()
+    }
 
-    suspend fun ensureDefaultCategories() {
-        val seeded = preferences.isCategoriesSeeded()
-        if (!seeded || dao.getCategoryCount() == 0) {
+    suspend fun ensureDefaultsSeeded() {
+        if (!preferences.isCategoriesSeeded()) {
             dao.insertCategories(DEFAULT_CATEGORIES.map { CategoryEntity(name = it) })
             preferences.setCategoriesSeeded(true)
         }
+        if (!preferences.isEventsSeeded()) {
+            dao.insertEvents(DEFAULT_EVENTS)
+            preferences.setEventsSeeded(true)
+        }
+    }
+
+    suspend fun updateMainCountdown(eventName: String?, eventDate: String) {
+        preferences.updateMainCountdown(eventName, eventDate)
+    }
+
+    suspend fun addCountdownEvent(name: String, targetDateIso: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || targetDateIso.isBlank()) return
+        dao.insertEvent(
+            CountdownEventEntity(
+                name = trimmed,
+                targetDateIso = targetDateIso,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteCountdownEvent(eventId: Long) {
+        dao.deleteEventById(eventId)
+    }
+
+    suspend fun ringStudyBell(todayKey: String): Boolean {
+        val insertedRow = dao.insertCheckIn(StudyCheckInEntity(dateKey = todayKey))
+        if (insertedRow == -1L) return false
+        return preferences.preferencesFlow.first().soundEnabled
+    }
+
+    suspend fun toggleSoundEnabled(): Boolean {
+        val current = preferences.preferencesFlow.first().soundEnabled
+        val next = !current
+        preferences.setSoundEnabled(next)
+        return next
+    }
+
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        preferences.setSoundEnabled(enabled)
+    }
+
+    suspend fun saveProfile(name: String, goal: String) {
+        preferences.saveProfile(name, goal)
     }
 
     suspend fun addCategory(rawName: String): String? {
@@ -44,16 +105,22 @@ class NoorStudyRepository(
         return if (rowId != -1L) trimmed else null
     }
 
-    suspend fun addNote(category: String, rawText: String) {
-        val trimmed = rawText.trim()
-        if (trimmed.isEmpty()) return
+    suspend fun deleteCategory(name: String) {
+        dao.deleteCategoryByName(name)
+    }
+
+    suspend fun saveNote(existingId: Long?, category: String, rawTitle: String, rawText: String) {
+        val trimmedText = rawText.trim()
+        val trimmedTitle = rawTitle.trim()
+        if (trimmedText.isEmpty() && trimmedTitle.isEmpty()) return
         val now = System.currentTimeMillis()
         dao.insertNote(
             NoteEntity(
-                id = now,
+                id = existingId ?: now,
                 category = category,
-                text = trimmed,
-                createdAt = now
+                title = trimmedTitle,
+                text = trimmedText,
+                createdAt = existingId ?: now
             )
         )
     }
@@ -62,44 +129,15 @@ class NoorStudyRepository(
         dao.deleteNoteById(noteId)
     }
 
-    suspend fun updateCountdown(eventName: String?, eventDate: String) {
-        preferences.updateCountdown(eventName, eventDate)
-    }
-
-    suspend fun validateStreak(today: String, yesterday: String) {
-        val current = preferences.preferencesFlow.first()
-        if (current.lastTapDate != today && current.lastTapDate != yesterday && current.streak != 0) {
-            preferences.updateStreak(streak = 0)
-        }
-    }
-
-    suspend fun ringStudyBell(today: String): Boolean {
-        val current = preferences.preferencesFlow.first()
-        if (current.lastTapDate == today) return false
-        preferences.updateStreak(
-            streak = current.streak + 1,
-            lastTapDate = today
-        )
-        return current.soundEnabled
-    }
-
-    suspend fun saveProfile(userName: String, userGoal: String) {
-        preferences.saveProfile(userName, userGoal)
-    }
-
-    suspend fun setSoundEnabled(enabled: Boolean) {
-        preferences.setSoundEnabled(enabled)
-    }
-
-    suspend fun setLightMode(enabled: Boolean) {
-        preferences.setLightMode(enabled)
-    }
-
     suspend fun resetAllData() {
         dao.clearNotes()
         dao.clearCategories()
+        dao.clearEvents()
+        dao.clearCheckIns()
         preferences.clearAll()
         dao.insertCategories(DEFAULT_CATEGORIES.map { CategoryEntity(name = it) })
         preferences.setCategoriesSeeded(true)
+        dao.insertEvents(DEFAULT_EVENTS)
+        preferences.setEventsSeeded(true)
     }
 }
