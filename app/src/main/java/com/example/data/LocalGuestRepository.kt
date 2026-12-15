@@ -26,6 +26,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     private val checkInsFlow = MutableStateFlow<Set<String>>(emptySet())
     private val categoriesFlow = MutableStateFlow<List<NoteCategoryDoc>>(emptyList())
     private val notesFlow = MutableStateFlow<List<StudyNoteDoc>>(emptyList())
+    private val todosFlow = MutableStateFlow<List<TodoTaskDoc>>(emptyList())
+    private val studyGoalsFlow = MutableStateFlow<List<DailyStudyGoalDoc>>(emptyList())
 
     companion object {
         private const val KEY_SEEDED = "guest_seeded"
@@ -34,10 +36,13 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         private const val KEY_EVENT_NAME = "guest_event_name"
         private const val KEY_EVENT_DATE = "guest_event_date"
         private const val KEY_SOUND_ENABLED = "guest_sound_enabled"
+        private const val KEY_HIJRI_OFFSET = "guest_hijri_offset"
         private const val KEY_COUNTDOWNS_JSON = "guest_countdowns_json"
         private const val KEY_CHECKINS_SET = "guest_checkins_set"
         private const val KEY_CATEGORIES_JSON = "guest_categories_json"
         private const val KEY_NOTES_JSON = "guest_notes_json"
+        private const val KEY_TODOS_JSON = "guest_todos_json"
+        private const val KEY_STUDY_GOALS_JSON = "guest_study_goals_json"
 
         private val ISO_DATE_TIME_REGEX =
             Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$")
@@ -53,6 +58,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     override fun observeCheckInKeys(uid: String): Flow<Set<String>> = checkInsFlow.asStateFlow()
     override fun observeCategories(uid: String): Flow<List<NoteCategoryDoc>> = categoriesFlow.asStateFlow()
     override fun observeNotes(uid: String): Flow<List<StudyNoteDoc>> = notesFlow.asStateFlow()
+    override fun observeTodoTasks(uid: String): Flow<List<TodoTaskDoc>> = todosFlow.asStateFlow()
+    override fun observeDailyStudyGoals(uid: String): Flow<List<DailyStudyGoalDoc>> = studyGoalsFlow.asStateFlow()
 
     override suspend fun ensureUserInitialized(
         initialName: String?,
@@ -124,6 +131,14 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     override suspend fun setSoundEnabled(enabled: Boolean): Result<Unit> {
         val current = profileFlow.value ?: defaultProfile()
         val updated = current.copy(soundEnabled = enabled)
+        saveProfileToDisk(updated)
+        profileFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun setHijriDayOffset(offset: Int): Result<Unit> {
+        val current = profileFlow.value ?: defaultProfile()
+        val updated = current.copy(hijriDayOffset = offset.coerceIn(-1, 1))
         saveProfileToDisk(updated)
         profileFlow.value = updated
         return Result.success(Unit)
@@ -216,6 +231,126 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         return Result.success(Unit)
     }
 
+    override suspend fun saveTodoTask(
+        existingId: String?,
+        dateKey: String,
+        rawTitle: String,
+        category: String,
+        priority: String,
+        reminderTime: String,
+        completed: Boolean
+    ): Result<Unit> {
+        val cleanDateKey = dateKey.trim()
+        val cleanTitle = rawTitle.trim().take(120)
+        val cleanCategory = category.trim().take(40).ifEmpty { TodoTaskDoc.DEFAULT_CATEGORY }
+        val cleanPriority = priority.trim().uppercase().takeIf { it in TodoTaskDoc.VALID_PRIORITIES }
+            ?: TodoTaskDoc.PRIORITY_MEDIUM
+        val cleanReminder = reminderTime.trim().take(20)
+        if (!DATE_KEY_REGEX.matches(cleanDateKey) || cleanTitle.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Invalid task input"))
+        }
+        val now = Timestamp(Date())
+        val updated = if (existingId.isNullOrBlank()) {
+            val item = TodoTaskDoc(
+                id = UUID.randomUUID().toString(),
+                userId = "guest",
+                dateKey = cleanDateKey,
+                title = cleanTitle,
+                category = cleanCategory,
+                priority = cleanPriority,
+                reminderTime = cleanReminder,
+                completed = completed,
+                createdAt = now,
+                updatedAt = now
+            )
+            todosFlow.value + item
+        } else {
+            todosFlow.value.map { task ->
+                if (task.id == existingId) {
+                    task.copy(
+                        dateKey = cleanDateKey,
+                        title = cleanTitle,
+                        category = cleanCategory,
+                        priority = cleanPriority,
+                        reminderTime = cleanReminder,
+                        completed = completed,
+                        updatedAt = now
+                    )
+                } else {
+                    task
+                }
+            }
+        }
+        saveTodosToDisk(updated)
+        todosFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun setTodoTaskCompleted(taskId: String, completed: Boolean): Result<Unit> {
+        val now = Timestamp(Date())
+        val updated = todosFlow.value.map { task ->
+            if (task.id == taskId) task.copy(completed = completed, updatedAt = now) else task
+        }
+        saveTodosToDisk(updated)
+        todosFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteTodoTask(taskId: String): Result<Unit> {
+        val updated = todosFlow.value.filterNot { it.id == taskId }
+        saveTodosToDisk(updated)
+        todosFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun addDailyStudyGoal(rawTitle: String): Result<Unit> {
+        val cleanTitle = rawTitle.trim().take(100)
+        if (cleanTitle.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Goal title cannot be empty"))
+        }
+        val now = Timestamp(Date())
+        val goal = DailyStudyGoalDoc(
+            id = UUID.randomUUID().toString(),
+            userId = "guest",
+            title = cleanTitle,
+            completedDateKey = "",
+            createdAt = now,
+            updatedAt = now
+        )
+        val updated = studyGoalsFlow.value + goal
+        saveStudyGoalsToDisk(updated)
+        studyGoalsFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun setDailyStudyGoalCompletedDate(
+        goalId: String,
+        completedDateKey: String
+    ): Result<Unit> {
+        val cleanKey = completedDateKey.trim()
+        if (cleanKey.isNotEmpty() && !DATE_KEY_REGEX.matches(cleanKey)) {
+            return Result.failure(IllegalArgumentException("Invalid completed date key"))
+        }
+        val now = Timestamp(Date())
+        val updated = studyGoalsFlow.value.map { goal ->
+            if (goal.id == goalId) {
+                goal.copy(completedDateKey = cleanKey, updatedAt = now)
+            } else {
+                goal
+            }
+        }
+        saveStudyGoalsToDisk(updated)
+        studyGoalsFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDailyStudyGoal(goalId: String): Result<Unit> {
+        val updated = studyGoalsFlow.value.filterNot { it.id == goalId }
+        saveStudyGoalsToDisk(updated)
+        studyGoalsFlow.value = updated
+        return Result.success(Unit)
+    }
+
     override suspend fun resetUserData(): Result<Unit> {
         prefs.edit().clear().apply()
         seedDefaults()
@@ -242,6 +377,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         saveCategoriesToDisk(defaultCats)
         saveCountdownsToDisk(defaultEvents)
         saveNotesToDisk(emptyList())
+        saveTodosToDisk(emptyList())
+        saveStudyGoalsToDisk(emptyList())
         prefs.edit()
             .putStringSet(KEY_CHECKINS_SET, emptySet())
             .putBoolean(KEY_SEEDED, true)
@@ -251,6 +388,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         categoriesFlow.value = defaultCats
         countdownsFlow.value = defaultEvents
         notesFlow.value = emptyList()
+        todosFlow.value = emptyList()
+        studyGoalsFlow.value = emptyList()
         checkInsFlow.value = emptySet()
     }
 
@@ -268,13 +407,16 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
             eventDateIso = prefs.getString(KEY_EVENT_DATE, UserProfileDoc.DEFAULT_EVENT_DATE)
                 ?: UserProfileDoc.DEFAULT_EVENT_DATE,
             soundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true),
-            defaultsSeeded = true
+            defaultsSeeded = true,
+            hijriDayOffset = prefs.getInt(KEY_HIJRI_OFFSET, 0).coerceIn(-1, 1)
         )
 
         checkInsFlow.value = prefs.getStringSet(KEY_CHECKINS_SET, emptySet()).orEmpty().toSet()
         countdownsFlow.value = parseCountdowns(prefs.getString(KEY_COUNTDOWNS_JSON, "[]").orEmpty())
         categoriesFlow.value = parseCategories(prefs.getString(KEY_CATEGORIES_JSON, "[]").orEmpty())
         notesFlow.value = parseNotes(prefs.getString(KEY_NOTES_JSON, "[]").orEmpty())
+        todosFlow.value = parseTodos(prefs.getString(KEY_TODOS_JSON, "[]").orEmpty())
+        studyGoalsFlow.value = parseStudyGoals(prefs.getString(KEY_STUDY_GOALS_JSON, "[]").orEmpty())
     }
 
     private fun defaultProfile(): UserProfileDoc = UserProfileDoc(
@@ -285,7 +427,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         eventName = UserProfileDoc.DEFAULT_EVENT_NAME,
         eventDateIso = UserProfileDoc.DEFAULT_EVENT_DATE,
         soundEnabled = true,
-        defaultsSeeded = true
+        defaultsSeeded = true,
+        hijriDayOffset = 0
     )
 
     private fun saveProfileToDisk(profile: UserProfileDoc) {
@@ -295,6 +438,7 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
             .putString(KEY_EVENT_NAME, profile.eventName)
             .putString(KEY_EVENT_DATE, profile.eventDateIso)
             .putBoolean(KEY_SOUND_ENABLED, profile.soundEnabled)
+            .putInt(KEY_HIJRI_OFFSET, profile.hijriDayOffset.coerceIn(-1, 1))
             .apply()
     }
 
@@ -383,6 +527,76 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                 category = obj.optString("category", "General"),
                 title = obj.optString("title", ""),
                 text = obj.optString("text", ""),
+                createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis()))),
+                updatedAt = Timestamp(Date(obj.optLong("updatedMs", System.currentTimeMillis())))
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveTodosToDisk(list: List<TodoTaskDoc>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("dateKey", item.dateKey)
+                    put("title", item.title)
+                    put("category", item.category)
+                    put("priority", item.priority)
+                    put("reminderTime", item.reminderTime)
+                    put("completed", item.completed)
+                    put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+                    put("updatedMs", item.updatedAt?.toDate()?.time ?: System.currentTimeMillis())
+                }
+            )
+        }
+        prefs.edit().putString(KEY_TODOS_JSON, arr.toString()).apply()
+    }
+
+    private fun parseTodos(raw: String): List<TodoTaskDoc> = runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { idx ->
+            val obj = arr.getJSONObject(idx)
+            TodoTaskDoc(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                userId = "guest",
+                dateKey = obj.optString("dateKey", ""),
+                title = obj.optString("title", ""),
+                category = obj.optString("category", TodoTaskDoc.DEFAULT_CATEGORY),
+                priority = obj.optString("priority", TodoTaskDoc.PRIORITY_MEDIUM),
+                reminderTime = obj.optString("reminderTime", ""),
+                completed = obj.optBoolean("completed", false),
+                createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis()))),
+                updatedAt = Timestamp(Date(obj.optLong("updatedMs", System.currentTimeMillis())))
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveStudyGoalsToDisk(list: List<DailyStudyGoalDoc>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("completedDateKey", item.completedDateKey)
+                    put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+                    put("updatedMs", item.updatedAt?.toDate()?.time ?: System.currentTimeMillis())
+                }
+            )
+        }
+        prefs.edit().putString(KEY_STUDY_GOALS_JSON, arr.toString()).apply()
+    }
+
+    private fun parseStudyGoals(raw: String): List<DailyStudyGoalDoc> = runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { idx ->
+            val obj = arr.getJSONObject(idx)
+            DailyStudyGoalDoc(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                userId = "guest",
+                title = obj.optString("title", ""),
+                completedDateKey = obj.optString("completedDateKey", ""),
                 createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis()))),
                 updatedAt = Timestamp(Date(obj.optLong("updatedMs", System.currentTimeMillis())))
             )

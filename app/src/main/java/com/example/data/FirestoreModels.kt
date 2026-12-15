@@ -17,6 +17,7 @@ data class UserProfileDoc(
     val eventDateIso: String = DEFAULT_EVENT_DATE,
     val soundEnabled: Boolean = true,
     val defaultsSeeded: Boolean = false,
+    val hijriDayOffset: Int = 0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -64,6 +65,42 @@ data class StudyNoteDoc(
     val category: String = "",
     val title: String = "",
     val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TodoTaskDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = "",
+    val title: String = "",
+    val category: String = DEFAULT_CATEGORY,
+    val priority: String = PRIORITY_MEDIUM,
+    val reminderTime: String = "",
+    val completed: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    companion object {
+        const val PRIORITY_HIGH = "HIGH"
+        const val PRIORITY_MEDIUM = "MEDIUM"
+        const val PRIORITY_LOW = "LOW"
+        const val DEFAULT_CATEGORY = "Physics"
+
+        val DEFAULT_CATEGORIES = listOf("Physics", "Chemistry", "Revision", "Personal")
+        val VALID_PRIORITIES = setOf(PRIORITY_HIGH, PRIORITY_MEDIUM, PRIORITY_LOW)
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DailyStudyGoalDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val completedDateKey: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

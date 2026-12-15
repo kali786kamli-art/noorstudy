@@ -28,13 +28,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +60,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -73,10 +81,16 @@ import com.example.ui.components.HeroEmeraldCard
 import com.example.ui.screens.AuthScreen
 import com.example.ui.theme.NoorStudyTheme
 import com.example.ui.theme.NoorStudyThemeTokens
+import com.example.update.AppUpdateManager
+import com.example.update.GitHubReleaseUpdate
+import com.example.update.UpdateDialogState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private const val TAG = "MainActivity"
 private const val AUTH_PREFS_NAME = "noorstudy_auth_prefs"
@@ -115,11 +129,77 @@ class MainActivity : ComponentActivity() {
 private fun NoorStudyRoot() {
     val context = LocalContext.current
     val appContext = context.applicationContext
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     var retryCounter by remember { mutableIntStateOf(0) }
     var startupError by remember { mutableStateOf<String?>(null) }
     var forceOfflineFallback by remember { mutableStateOf(false) }
+    var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
+
+    // Silently check GitHub Releases on launch; offline errors are caught and ignored cleanly.
+    LaunchedEffect(Unit) {
+        val availableUpdate = runCatching {
+            AppUpdateManager.checkLatestRelease(BuildConfig.VERSION_CODE)
+        }.getOrNull()
+        if (availableUpdate != null) {
+            updateDialogState = UpdateDialogState.Available(availableUpdate)
+        }
+    }
+
+    // Re-check install permission when returning from Android Settings.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val current = updateDialogState
+                if (current is UpdateDialogState.ReadyToInstall && current.needsInstallPermission) {
+                    if (AppUpdateManager.canInstallPackages(appContext)) {
+                        updateDialogState = current.copy(needsInstallPermission = false)
+                        AppUpdateManager.launchApkInstaller(context, current.apkFile)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    fun startApkDownload(update: GitHubReleaseUpdate) {
+        updateDialogState = UpdateDialogState.Downloading(update = update, progress = 0f)
+        scope.launch {
+            try {
+                val apkFile = AppUpdateManager.downloadApk(
+                    context = appContext,
+                    update = update,
+                    onProgress = { progress ->
+                        updateDialogState = UpdateDialogState.Downloading(
+                            update = update,
+                            progress = progress
+                        )
+                    }
+                )
+                val canInstall = AppUpdateManager.canInstallPackages(appContext)
+                updateDialogState = UpdateDialogState.ReadyToInstall(
+                    update = update,
+                    apkFile = apkFile,
+                    needsInstallPermission = !canInstall
+                )
+                if (canInstall) {
+                    AppUpdateManager.launchApkInstaller(context, apkFile)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Log.w(TAG, "Update download failed", error)
+                updateDialogState = UpdateDialogState.Error(
+                    update = update,
+                    message = error.localizedMessage ?: "Network error"
+                )
+            }
+        }
+    }
 
     val firebaseReady = remember(appContext, retryCounter, forceOfflineFallback) {
         if (forceOfflineFallback) false else isFirebaseAvailable(appContext)
@@ -232,6 +312,13 @@ private fun NoorStudyRoot() {
                 updateGuestMode(true)
             }
         )
+        UpdateAvailableDialog(
+            state = updateDialogState,
+            onUpdateNow = ::startApkDownload,
+            onOpenSettings = { AppUpdateManager.openInstallPermissionSettings(context) },
+            onInstallApk = { apkFile -> AppUpdateManager.launchApkInstaller(context, apkFile) },
+            onDismiss = { updateDialogState = UpdateDialogState.Hidden }
+        )
         return
     }
 
@@ -298,6 +385,13 @@ private fun NoorStudyRoot() {
             onDeleteCategory = viewModel::deleteCategory,
             onSaveNote = viewModel::saveNote,
             onDeleteNote = viewModel::deleteNote,
+            onChangeHijriDayOffset = viewModel::setHijriDayOffset,
+            onSaveTodoTask = viewModel::saveTodoTask,
+            onToggleTodoTaskCompleted = viewModel::toggleTodoTaskCompleted,
+            onDeleteTodoTask = viewModel::deleteTodoTask,
+            onAddDailyStudyGoal = viewModel::addDailyStudyGoal,
+            onToggleDailyStudyGoal = viewModel::toggleDailyStudyGoal,
+            onDeleteDailyStudyGoal = viewModel::deleteDailyStudyGoal,
             onSendAiMessage = viewModel::sendAiMessage,
             onGenerateAiImage = viewModel::generateAiImage,
             onNewAiChat = viewModel::startNewAiChat,
@@ -308,6 +402,233 @@ private fun NoorStudyRoot() {
             onDismissSyncError = viewModel::dismissSyncError
         )
     }
+
+    UpdateAvailableDialog(
+        state = updateDialogState,
+        onUpdateNow = ::startApkDownload,
+        onOpenSettings = { AppUpdateManager.openInstallPermissionSettings(context) },
+        onInstallApk = { apkFile -> AppUpdateManager.launchApkInstaller(context, apkFile) },
+        onDismiss = { updateDialogState = UpdateDialogState.Hidden }
+    )
+}
+
+@Composable
+private fun UpdateAvailableDialog(
+    state: UpdateDialogState,
+    onUpdateNow: (GitHubReleaseUpdate) -> Unit,
+    onOpenSettings: () -> Unit,
+    onInstallApk: (java.io.File) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (state is UpdateDialogState.Hidden) return
+    val colors = NoorStudyThemeTokens.colors
+    val isDownloading = state is UpdateDialogState.Downloading
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isDownloading) onDismiss()
+        },
+        containerColor = colors.cardSurface,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.SystemUpdate,
+                contentDescription = null,
+                tint = colors.gold,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(
+                text = when (state) {
+                    is UpdateDialogState.ReadyToInstall ->
+                        stringResource(R.string.update_ready_install_title)
+                    else ->
+                        stringResource(R.string.update_dialog_title)
+                },
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("update_dialog_title")
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (state) {
+                    is UpdateDialogState.Available -> {
+                        Text(
+                            text = stringResource(
+                                R.string.update_dialog_subtitle,
+                                state.update.versionCode
+                            ),
+                            color = colors.textBody,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                        if (state.update.releaseNotes.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.deepInset)
+                                    .border(1.dp, colors.insetBorder, RoundedCornerShape(12.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = state.update.releaseNotes.take(220),
+                                    color = colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateDialogState.Downloading -> {
+                        val percent = if (state.progress >= 0f) {
+                            (state.progress * 100f).roundToInt().coerceIn(0, 100)
+                        } else {
+                            -1
+                        }
+                        Text(
+                            text = if (percent >= 0) {
+                                stringResource(R.string.update_downloading_percent, percent)
+                            } else {
+                                stringResource(R.string.update_downloading_indeterminate)
+                            },
+                            color = colors.goldBright,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("update_progress_text")
+                        )
+                        if (state.progress >= 0f) {
+                            LinearProgressIndicator(
+                                progress = { state.progress.coerceIn(0f, 1f) },
+                                color = colors.gold,
+                                trackColor = colors.deepInset,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .testTag("update_progress_bar")
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = colors.gold,
+                                trackColor = colors.deepInset,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .testTag("update_progress_bar")
+                            )
+                        }
+                    }
+
+                    is UpdateDialogState.ReadyToInstall -> {
+                        Text(
+                            text = if (state.needsInstallPermission) {
+                                stringResource(R.string.update_permission_needed_body)
+                            } else {
+                                stringResource(R.string.update_ready_install_body)
+                            },
+                            color = colors.textBody,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+
+                    is UpdateDialogState.Error -> {
+                        Text(
+                            text = stringResource(R.string.update_download_failed, state.message),
+                            color = colors.danger,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp
+                        )
+                    }
+
+                    UpdateDialogState.Hidden -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            when (state) {
+                is UpdateDialogState.Available -> {
+                    GoldButton(
+                        onClick = { onUpdateNow(state.update) },
+                        cornerRadius = 12.dp,
+                        minHeight = 44.dp,
+                        modifier = Modifier.testTag("update_now_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.update_action_now),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                is UpdateDialogState.ReadyToInstall -> {
+                    GoldButton(
+                        onClick = {
+                            if (state.needsInstallPermission) {
+                                onOpenSettings()
+                            } else {
+                                onInstallApk(state.apkFile)
+                            }
+                        },
+                        cornerRadius = 12.dp,
+                        minHeight = 44.dp,
+                        modifier = Modifier.testTag("update_install_button")
+                    ) {
+                        Text(
+                            text = if (state.needsInstallPermission) {
+                                stringResource(R.string.update_action_open_settings)
+                            } else {
+                                stringResource(R.string.update_action_install_apk)
+                            },
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                is UpdateDialogState.Error -> {
+                    GoldButton(
+                        onClick = { onUpdateNow(state.update) },
+                        cornerRadius = 12.dp,
+                        minHeight = 44.dp,
+                        modifier = Modifier.testTag("update_retry_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.update_action_retry),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                is UpdateDialogState.Downloading, UpdateDialogState.Hidden -> Unit
+            }
+        },
+        dismissButton = {
+            if (!isDownloading) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("update_later_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.update_action_later),
+                        color = colors.textSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    )
 }
 
 private fun formatStartupThrowable(error: Throwable): String {

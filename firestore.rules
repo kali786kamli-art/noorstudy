@@ -44,6 +44,7 @@ service cloud.firestore {
              isValidIsoDateTime(data.eventDateIso) &&
              data.soundEnabled is bool &&
              data.defaultsSeeded is bool &&
+             (!('hijriDayOffset' in data) || (data.hijriDayOffset is int && data.hijriDayOffset >= -1 && data.hijriDayOffset <= 1)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -79,6 +80,27 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidTodoTask(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.priority is string && data.priority in ['HIGH', 'MEDIUM', 'LOW'] &&
+             data.reminderTime is string && data.reminderTime.size() <= 20 &&
+             data.completed is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDailyStudyGoal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.completedDateKey is string &&
+             (data.completedDateKey == '' || data.completedDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- USER PROFILE & PRIVATE SUBCOLLECTIONS ---
     match /users/{userId} {
       // Strictly owner-only PII & settings isolation
@@ -93,7 +115,7 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'studyGoal', 'email', 'eventName',
-                         'eventDateIso', 'soundEnabled', 'defaultsSeeded', 'createdAt', 'updatedAt'
+                         'eventDateIso', 'soundEnabled', 'defaultsSeeded', 'hijriDayOffset', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidUserProfile(incoming(), userId);
 
@@ -104,7 +126,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'displayName', 'studyGoal', 'email', 'eventName',
-                         'eventDateIso', 'soundEnabled', 'defaultsSeeded', 'updatedAt'
+                         'eventDateIso', 'soundEnabled', 'defaultsSeeded', 'hijriDayOffset', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -179,6 +201,63 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'text', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      // Private Planner To-Do tasks
+      match /todos/{todoId} {
+        allow get: if isOwner(userId) && isValidId(todoId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(todoId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'title', 'category', 'priority',
+                           'reminderTime', 'completed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'title', 'category', 'priority',
+                           'reminderTime', 'completed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTodoTask(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(todoId) &&
+                         isValidTodoTask(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'dateKey', 'title', 'category', 'priority',
+                           'reminderTime', 'completed', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(todoId);
+      }
+
+      // Private Daily Study Goals
+      match /studyGoals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'completedDateKey', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'completedDateKey', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDailyStudyGoal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         isValidDailyStudyGoal(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'completedDateKey', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
       }
     }
   }

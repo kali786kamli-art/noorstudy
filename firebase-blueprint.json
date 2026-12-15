@@ -37,6 +37,10 @@
           "type": "boolean",
           "description": "Whether initial default categories and countdowns have been created for this user."
         },
+        "hijriDayOffset": {
+          "type": "integer",
+          "description": "Optional Hijri calendar moon-sighting day adjustment (-1, 0, or 1)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -186,6 +190,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TodoTask": {
+      "title": "TodoTask",
+      "description": "Date-linked digital study To-Do task with category, priority, and optional reminder time.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching parent userId."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Gregorian calendar date key YYYY-MM-DD."
+        },
+        "title": {
+          "type": "string",
+          "description": "Task title (1 to 120 characters)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Subject or category tag (1 to 40 characters)."
+        },
+        "priority": {
+          "type": "string",
+          "description": "Priority level: HIGH, MEDIUM, or LOW."
+        },
+        "reminderTime": {
+          "type": "string",
+          "description": "Optional reminder display time (0 to 20 characters)."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the task is completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "title",
+        "category",
+        "priority",
+        "reminderTime",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyStudyGoal": {
+      "title": "DailyStudyGoal",
+      "description": "Recurring daily study goal that resets automatically each calendar day.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching parent userId."
+        },
+        "title": {
+          "type": "string",
+          "description": "Goal title (1 to 100 characters)."
+        },
+        "completedDateKey": {
+          "type": "string",
+          "description": "Empty string or YYYY-MM-DD date key when last ticked."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "completedDateKey",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -218,6 +314,18 @@
         "$ref": "#/entities/StudyNote"
       },
       "description": "User's private study notes."
+    },
+    "/users/{userId}/todos/{todoId}": {
+      "schema": {
+        "$ref": "#/entities/TodoTask"
+      },
+      "description": "User's private date-linked To-Do tasks."
+    },
+    "/users/{userId}/studyGoals/{goalId}": {
+      "schema": {
+        "$ref": "#/entities/DailyStudyGoal"
+      },
+      "description": "User's private recurring daily study goals."
     }
   }
 }

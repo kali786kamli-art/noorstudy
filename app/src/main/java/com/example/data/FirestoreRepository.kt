@@ -168,6 +168,46 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         )
     }
 
+    override fun observeTodoTasks(uid: String): Flow<List<TodoTaskDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/todos"
+        emitAll(
+            userDoc(uid).collection("todos")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        TodoTaskDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeDailyStudyGoals(uid: String): Flow<List<DailyStudyGoalDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/studyGoals"
+        emitAll(
+            userDoc(uid).collection("studyGoals")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DailyStudyGoalDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
     override suspend fun ensureUserInitialized(
         initialName: String?,
         initialEmail: String?
@@ -191,6 +231,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "eventDateIso" to UserProfileDoc.DEFAULT_EVENT_DATE,
                     "soundEnabled" to true,
                     "defaultsSeeded" to true,
+                    "hijriDayOffset" to 0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -355,6 +396,28 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         }
     }
 
+    override suspend fun setHijriDayOffset(offset: Int): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val clamped = offset.coerceIn(-1, 1)
+            val ref = userDoc(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "hijriDayOffset" to clamped,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun saveProfile(displayName: String, studyGoal: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -494,6 +557,182 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         }
     }
 
+    override suspend fun saveTodoTask(
+        existingId: String?,
+        dateKey: String,
+        rawTitle: String,
+        category: String,
+        priority: String,
+        reminderTime: String,
+        completed: Boolean
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/todos"
+        return try {
+            val uid = requireUserId()
+            val cleanDateKey = dateKey.trim()
+            val cleanTitle = rawTitle.trim().take(120)
+            val cleanCategory = category.trim().take(40).ifEmpty { TodoTaskDoc.DEFAULT_CATEGORY }
+            val cleanPriority = priority.trim().uppercase().takeIf { it in TodoTaskDoc.VALID_PRIORITIES }
+                ?: TodoTaskDoc.PRIORITY_MEDIUM
+            val cleanReminder = reminderTime.trim().take(20)
+            require(DATE_KEY_REGEX.matches(cleanDateKey)) { "Invalid task date key" }
+            require(cleanTitle.isNotEmpty()) { "Task title is required" }
+
+            if (existingId.isNullOrBlank()) {
+                val ref = userDoc(uid).collection("todos").document()
+                docPath = ref.path
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "dateKey" to cleanDateKey,
+                        "title" to cleanTitle,
+                        "category" to cleanCategory,
+                        "priority" to cleanPriority,
+                        "reminderTime" to cleanReminder,
+                        "completed" to completed,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val ref = userDoc(uid).collection("todos").document(existingId)
+                docPath = ref.path
+                ref.update(
+                    mapOf(
+                        "dateKey" to cleanDateKey,
+                        "title" to cleanTitle,
+                        "category" to cleanCategory,
+                        "priority" to cleanPriority,
+                        "reminderTime" to cleanReminder,
+                        "completed" to completed,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(
+                e,
+                if (existingId.isNullOrBlank()) OperationType.CREATE else OperationType.UPDATE,
+                docPath
+            )
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setTodoTaskCompleted(taskId: String, completed: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/todos/$taskId"
+        return try {
+            val uid = requireUserId()
+            require(taskId.isNotBlank()) { "Task ID cannot be blank" }
+            val ref = userDoc(uid).collection("todos").document(taskId)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "completed" to completed,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteTodoTask(taskId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/todos/$taskId"
+        return try {
+            val uid = requireUserId()
+            require(taskId.isNotBlank()) { "Task ID cannot be blank" }
+            val ref = userDoc(uid).collection("todos").document(taskId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addDailyStudyGoal(rawTitle: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyGoals"
+        return try {
+            val uid = requireUserId()
+            val cleanTitle = rawTitle.trim().take(100)
+            require(cleanTitle.isNotEmpty()) { "Goal title is required" }
+            val ref = userDoc(uid).collection("studyGoals").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "title" to cleanTitle,
+                    "completedDateKey" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setDailyStudyGoalCompletedDate(
+        goalId: String,
+        completedDateKey: String
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyGoals/$goalId"
+        return try {
+            val uid = requireUserId()
+            require(goalId.isNotBlank()) { "Goal ID cannot be blank" }
+            val cleanKey = completedDateKey.trim()
+            require(cleanKey.isEmpty() || DATE_KEY_REGEX.matches(cleanKey)) {
+                "Invalid completed date key"
+            }
+            val ref = userDoc(uid).collection("studyGoals").document(goalId)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "completedDateKey" to cleanKey,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteDailyStudyGoal(goalId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyGoals/$goalId"
+        return try {
+            val uid = requireUserId()
+            require(goalId.isNotBlank()) { "Goal ID cannot be blank" }
+            val ref = userDoc(uid).collection("studyGoals").document(goalId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun resetUserData(): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -501,7 +740,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             val ref = userDoc(uid)
             docPath = ref.path
 
-            val subCollections = listOf("countdowns", "checkIns", "categories", "notes")
+            val subCollections = listOf("countdowns", "checkIns", "categories", "notes", "todos", "studyGoals")
             for (sub in subCollections) {
                 val docs = ref.collection(sub).get().await().documents
                 if (docs.isNotEmpty()) {
@@ -518,6 +757,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "eventDateIso" to UserProfileDoc.DEFAULT_EVENT_DATE,
                     "soundEnabled" to true,
                     "defaultsSeeded" to true,
+                    "hijriDayOffset" to 0,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

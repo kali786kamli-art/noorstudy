@@ -67,4 +67,50 @@ class ExampleUnitTest {
         assertEquals(7, stats.last7Days.size)
         assertTrue(stats.last7Days.last().isCompleted)
     }
+
+    @Test
+    fun appUpdateManager_parsesBuildNumbersAndValidatesUrls() {
+        assertEquals(
+            14,
+            com.example.update.AppUpdateManager.parseRemoteBuildNumber(
+                tagName = "debug-apk-build-14-1",
+                releaseTitle = "Debug APK Build #14",
+                assetName = "noorstudy-debug-build-14.apk"
+            )
+        )
+        assertEquals(
+            27,
+            com.example.update.AppUpdateManager.parseRemoteBuildNumber(
+                tagName = "v1.0.27",
+                releaseTitle = "Release 27",
+                assetName = "noorstudy.apk"
+            )
+        )
+        assertTrue(com.example.update.AppUpdateManager.isTrustedGitHubUrl("https://github.com/kali786kamli-art/noorstudy/releases/download/tag/app.apk"))
+        assertTrue(com.example.update.AppUpdateManager.isTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
+        assertTrue(!com.example.update.AppUpdateManager.isTrustedGitHubUrl("http://github.com/insecure.apk"))
+        assertTrue(!com.example.update.AppUpdateManager.isTrustedGitHubUrl("https://evil.example.com/fake.apk"))
+    }
+
+    @Test
+    fun hijriCalendar_convertsGregorianAndAppliesMoonSightingOffset() {
+        val base = com.example.util.HijriCalendar.fromGregorian(2026, 3, 20, dayOffset = 0)
+        val minusOne = com.example.util.HijriCalendar.fromGregorian(2026, 3, 20, dayOffset = -1)
+        val plusOne = com.example.util.HijriCalendar.fromGregorian(2026, 3, 20, dayOffset = 1)
+
+        assertEquals(1447, base.year)
+        assertTrue(base.month in 1..12)
+        assertTrue(base.day in 1..30)
+        // Applying -1 and +1 must produce distinct adjacent dates
+        assertTrue(minusOne != base)
+        assertTrue(plusOne != base)
+        assertTrue(minusOne != plusOne)
+
+        // Offset clamping outside -1..1
+        val clampedHigh = com.example.util.HijriCalendar.fromGregorian(2026, 3, 20, dayOffset = 5)
+        assertEquals(plusOne, clampedHigh)
+
+        val header = com.example.util.HijriCalendar.formatHijriMonthHeader(2026, 3, dayOffset = 0)
+        assertTrue(header.contains("1447 AH"))
+    }
 }

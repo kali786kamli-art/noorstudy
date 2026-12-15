@@ -11,10 +11,12 @@ import com.example.ai.AiTurnContext
 import com.example.ai.NoorAiAssistant
 import com.example.audio.BellSoundPlayer
 import com.example.data.CountdownEventDoc
+import com.example.data.DailyStudyGoalDoc
 import com.example.data.FirestoreRepository
 import com.example.data.NoorStudyDataSource
 import com.example.data.NoteCategoryDoc
 import com.example.data.StudyNoteDoc
+import com.example.data.TodoTaskDoc
 import com.example.data.UserProfileDoc
 import com.example.ui.components.formatTargetDateDisplay
 import com.example.ui.screens.AiChatMessage
@@ -50,6 +52,7 @@ private const val TAG = "NoorStudyViewModel"
 
 enum class NoorTab {
     TIMER,
+    PLANNER,
     BELL,
     NOTES,
     PROFILE
@@ -66,6 +69,8 @@ data class StreakStats(
 data class NoorStudyUiState(
     val activeTab: NoorTab = NoorTab.TIMER,
     val headerDateText: String = "",
+    val todayDateKey: String = "",
+    val hijriDayOffset: Int = 0,
     val eventName: String = UserProfileDoc.DEFAULT_EVENT_NAME,
     val eventDateIso: String = UserProfileDoc.DEFAULT_EVENT_DATE,
     val countdown: CountdownParts = CountdownParts(),
@@ -78,6 +83,8 @@ data class NoorStudyUiState(
     val isGuest: Boolean = false,
     val categories: List<NoteCategoryDoc> = emptyList(),
     val notes: List<StudyNoteDoc> = emptyList(),
+    val todoTasks: List<TodoTaskDoc> = emptyList(),
+    val dailyStudyGoals: List<DailyStudyGoalDoc> = emptyList(),
     val activeFilter: String = "All",
     val searchQuery: String = "",
     val syncError: String? = null
@@ -89,6 +96,7 @@ data class AiChatUiState(
     val messages: List<AiChatMessage> = emptyList(),
     val isLoading: Boolean = false,
     val isGeneratingImage: Boolean = false,
+    val streamingReplyText: String? = null,
     val errorMessage: String? = null
 )
 
@@ -139,15 +147,37 @@ class NoorStudyViewModel(
             handleStreamError(error)
             emit(emptyList())
         }
+        val todosFlow = repository.observeTodoTasks(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
+        val studyGoalsFlow = repository.observeDailyStudyGoals(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
 
-        val persistenceFlow = combine(
+        val corePersistenceFlow = combine(
             profileFlow,
             eventsFlow,
             checkInsFlow,
             categoriesFlow,
             notesFlow
         ) { profile, events, checkIns, categories, notes ->
-            PersistedSnapshot(profile, events, checkIns, categories, notes)
+            PersistedSnapshot(
+                profile = profile,
+                events = events,
+                checkIns = checkIns,
+                categories = categories,
+                notes = notes
+            )
+        }
+
+        val persistenceFlow = combine(
+            corePersistenceFlow,
+            todosFlow,
+            studyGoalsFlow
+        ) { core, todos, studyGoals ->
+            core.copy(todos = todos, studyGoals = studyGoals)
         }
 
         val uiControlsFlow = combine(
@@ -172,6 +202,7 @@ class NoorStudyViewModel(
             val email = profile?.email?.takeIf { it.isNotBlank() } ?: initialEmail
             val goal = profile?.studyGoal.orEmpty()
             val soundEnabled = profile?.soundEnabled ?: true
+            val hijriDayOffset = (profile?.hijriDayOffset ?: 0).coerceIn(-1, 1)
 
             val categoryNames = snapshot.categories.map { it.name }
             val effectiveFilter =
@@ -190,6 +221,8 @@ class NoorStudyViewModel(
             NoorStudyUiState(
                 activeTab = controls.tab,
                 headerDateText = formatHeaderDate(controls.now),
+                todayDateKey = formatDateKey(controls.now),
+                hijriDayOffset = hijriDayOffset,
                 eventName = eventName,
                 eventDateIso = eventDateIso,
                 countdown = computeCountdown(eventDateIso, controls.now),
@@ -202,6 +235,8 @@ class NoorStudyViewModel(
                 isGuest = isGuest,
                 categories = snapshot.categories,
                 notes = snapshot.notes,
+                todoTasks = snapshot.todos,
+                dailyStudyGoals = snapshot.studyGoals,
                 activeFilter = effectiveFilter,
                 searchQuery = controls.query,
                 syncError = controls.syncError
@@ -402,6 +437,123 @@ class NoorStudyViewModel(
         }
     }
 
+    fun setHijriDayOffset(offset: Int) {
+        viewModelScope.launch {
+            repository.setHijriDayOffset(offset.coerceIn(-1, 1))
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update Hijri offset."
+                }
+        }
+    }
+
+    fun saveTodoTask(
+        existingId: String?,
+        dateKey: String,
+        title: String,
+        category: String,
+        priority: String,
+        reminderTime: String,
+        completed: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.saveTodoTask(
+                existingId = existingId,
+                dateKey = dateKey,
+                rawTitle = title,
+                category = category,
+                priority = priority,
+                reminderTime = reminderTime,
+                completed = completed
+            ).onSuccess {
+                emitMessage(R.string.msg_task_saved)
+            }.onFailure { error ->
+                syncErrorFlow.value = error.localizedMessage ?: "Failed to save task."
+            }
+        }
+    }
+
+    fun toggleTodoTaskCompleted(task: TodoTaskDoc) {
+        viewModelScope.launch {
+            repository.setTodoTaskCompleted(task.id, !task.completed)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update task."
+                }
+        }
+    }
+
+    fun deleteTodoTask(taskId: String) {
+        viewModelScope.launch {
+            repository.deleteTodoTask(taskId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete task."
+                }
+        }
+    }
+
+    fun addDailyStudyGoal(title: String) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.addDailyStudyGoal(title)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to add daily goal."
+                }
+        }
+    }
+
+    fun toggleDailyStudyGoal(goal: DailyStudyGoalDoc) {
+        viewModelScope.launch {
+            val todayKey = formatDateKey(System.currentTimeMillis())
+            val nextCompletedKey = if (goal.completedDateKey == todayKey) "" else todayKey
+            val currentGoals = uiState.value.dailyStudyGoals
+            repository.setDailyStudyGoalCompletedDate(goal.id, nextCompletedKey)
+                .onSuccess {
+                    val projectedGoals = currentGoals.map { item ->
+                        if (item.id == goal.id) item.copy(completedDateKey = nextCompletedKey) else item
+                    }
+                    autoCompleteStreakIfAllGoalsDone(projectedGoals, todayKey)
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update daily goal."
+                }
+        }
+    }
+
+    fun deleteDailyStudyGoal(goalId: String) {
+        viewModelScope.launch {
+            val todayKey = formatDateKey(System.currentTimeMillis())
+            val remainingGoals = uiState.value.dailyStudyGoals.filterNot { it.id == goalId }
+            repository.deleteDailyStudyGoal(goalId)
+                .onSuccess {
+                    autoCompleteStreakIfAllGoalsDone(remainingGoals, todayKey)
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete daily goal."
+                }
+        }
+    }
+
+    private suspend fun autoCompleteStreakIfAllGoalsDone(
+        goals: List<DailyStudyGoalDoc>,
+        todayKey: String
+    ) {
+        if (goals.isEmpty()) return
+        val allCompletedToday = goals.all { it.completedDateKey == todayKey }
+        if (!allCompletedToday) return
+
+        repository.recordStudyCheckIn(todayKey)
+            .onSuccess { newlyRecorded ->
+                if (newlyRecorded) {
+                    if (uiState.value.soundEnabled) {
+                        bellSoundPlayer.playChime()
+                    }
+                    emitMessage(R.string.msg_goals_streak_unlocked)
+                }
+            }
+            .onFailure { error ->
+                syncErrorFlow.value = error.localizedMessage ?: "Failed to update study streak."
+            }
+    }
+
     private fun loadInitialAiChatState(): AiChatUiState {
         val saved = aiChatStorage.loadSessions()
         val latest = saved.firstOrNull()
@@ -502,6 +654,7 @@ class NoorStudyViewModel(
         updatedMessages: List<AiChatMessage>,
         isLoading: Boolean = _aiChatState.value.isLoading,
         isGeneratingImage: Boolean = _aiChatState.value.isGeneratingImage,
+        streamingReplyText: String? = _aiChatState.value.streamingReplyText,
         errorMessage: String? = _aiChatState.value.errorMessage
     ) {
         val current = _aiChatState.value
@@ -531,6 +684,7 @@ class NoorStudyViewModel(
             messages = updatedMessages,
             isLoading = isLoading,
             isGeneratingImage = isGeneratingImage,
+            streamingReplyText = streamingReplyText,
             errorMessage = errorMessage
         )
     }
@@ -554,6 +708,7 @@ class NoorStudyViewModel(
             updatedMessages = withUser,
             isLoading = true,
             isGeneratingImage = false,
+            streamingReplyText = null,
             errorMessage = null
         )
 
@@ -572,7 +727,13 @@ class NoorStudyViewModel(
                     isBellDoneToday = snapshot.streakStats.isTappedToday
                 )
 
-                val response = aiAssistant.sendMessage(prompt, turnContext)
+                val response = aiAssistant.sendMessage(
+                    userMessage = prompt,
+                    context = turnContext,
+                    onStreamingReply = { partial ->
+                        _aiChatState.value = _aiChatState.value.copy(streamingReplyText = partial)
+                    }
+                )
                 var actionBadge: String? = null
                 var exactCountdownText: String? = null
                 var hasTimerAction = false
@@ -714,12 +875,14 @@ class NoorStudyViewModel(
                     actionBadge = actionBadge,
                     exactCountdownText = exactCountdownText,
                     hasTimerAction = hasTimerAction,
-                    imagePath = generatedImagePath
+                    imagePath = generatedImagePath,
+                    studyLinks = response.studyLinks
                 )
                 persistActiveSessionMessages(
                     updatedMessages = _aiChatState.value.messages + aiBubble,
                     isLoading = false,
                     isGeneratingImage = false,
+                    streamingReplyText = null,
                     errorMessage = actionError
                 )
             } catch (e: TimeoutCancellationException) {
@@ -727,6 +890,7 @@ class NoorStudyViewModel(
                 _aiChatState.value = _aiChatState.value.copy(
                     isLoading = false,
                     isGeneratingImage = false,
+                    streamingReplyText = null,
                     errorMessage = "AI response timed out. Please try again."
                 )
             } catch (e: CancellationException) {
@@ -736,6 +900,7 @@ class NoorStudyViewModel(
                 _aiChatState.value = _aiChatState.value.copy(
                     isLoading = false,
                     isGeneratingImage = false,
+                    streamingReplyText = null,
                     errorMessage = e.localizedMessage ?: "AI request failed. Please try again."
                 )
             }
@@ -845,7 +1010,9 @@ class NoorStudyViewModel(
         val events: List<CountdownEventDoc>,
         val checkIns: Set<String>,
         val categories: List<NoteCategoryDoc>,
-        val notes: List<StudyNoteDoc>
+        val notes: List<StudyNoteDoc>,
+        val todos: List<TodoTaskDoc> = emptyList(),
+        val studyGoals: List<DailyStudyGoalDoc> = emptyList()
     )
 
     private data class UiControls(
@@ -865,6 +1032,7 @@ class NoorStudyViewModel(
         ): NoorStudyUiState {
             return NoorStudyUiState(
                 headerDateText = formatHeaderDate(now),
+                todayDateKey = formatDateKey(now),
                 countdown = computeCountdown(UserProfileDoc.DEFAULT_EVENT_DATE, now),
                 streakStats = computeStreakStats(emptySet(), now),
                 userName = initialDisplayName?.takeIf { it.isNotBlank() }

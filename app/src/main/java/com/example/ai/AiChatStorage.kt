@@ -62,6 +62,21 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
                     val mObj = msgsArr.optJSONObject(mIdx) ?: return@mapNotNull null
                     val rawPath = mObj.optString("imagePath", "").takeIf { it.isNotEmpty() }
                     val validImagePath = rawPath?.takeIf { File(it).exists() }
+                    val linksArr = mObj.optJSONArray("studyLinks")
+                    val links = if (linksArr != null) {
+                        (0 until linksArr.length()).mapNotNull { lIdx ->
+                            val lObj = linksArr.optJSONObject(lIdx) ?: return@mapNotNull null
+                            val label = lObj.optString("label", "").trim()
+                            val url = lObj.optString("url", "").trim()
+                            if (label.isNotEmpty() && (url.startsWith("https://") || url.startsWith("http://"))) {
+                                AiStudyLink(label = label, url = url)
+                            } else {
+                                null
+                            }
+                        }
+                    } else {
+                        emptyList()
+                    }
                     AiChatMessage(
                         id = mObj.optString("id", UUID.randomUUID().toString()),
                         text = mObj.optString("text", ""),
@@ -69,7 +84,8 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
                         actionBadge = mObj.optString("actionBadge", "").takeIf { it.isNotEmpty() },
                         exactCountdownText = mObj.optString("exactCountdownText", "").takeIf { it.isNotEmpty() },
                         hasTimerAction = mObj.optBoolean("hasTimerAction", false),
-                        imagePath = validImagePath
+                        imagePath = validImagePath,
+                        studyLinks = links
                     )
                 }
                 if (msgs.isEmpty()) return@mapNotNull null
@@ -88,6 +104,15 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
         sessions.filter { it.messages.isNotEmpty() }.take(30).forEach { session ->
             val msgsArr = JSONArray()
             session.messages.forEach { msg ->
+                val linksArr = JSONArray()
+                msg.studyLinks.forEach { link ->
+                    linksArr.put(
+                        JSONObject().apply {
+                            put("label", link.label)
+                            put("url", link.url)
+                        }
+                    )
+                }
                 msgsArr.put(
                     JSONObject().apply {
                         put("id", msg.id)
@@ -97,6 +122,7 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
                         put("exactCountdownText", msg.exactCountdownText.orEmpty())
                         put("hasTimerAction", msg.hasTimerAction)
                         put("imagePath", msg.imagePath.orEmpty())
+                        put("studyLinks", linksArr)
                     }
                 )
             }

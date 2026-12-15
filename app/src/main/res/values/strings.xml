@@ -108,17 +108,20 @@
     <string name="timer_ai_greeting">Salam, %1$s</string>
     <string name="timer_ai_hint">Chat, generate images, or set exact timers</string>
     <string name="ai_chat_title">NoorStudy AI</string>
-    <string name="ai_chat_subtitle">Open chat, image creator &amp; smart timers</string>
-    <string name="ai_welcome_message">Salam! Aap mujhse kisi bhi safe topic par khul kar baat kar sakte ho, creative pictures/wallpapers ya study diagrams generate karwa sakte ho, ya exact second tak timer aur live events set karwa sakte ho. Batao kya karein?</string>
-    <string name="ai_thinking">Fast reply...</string>
-    <string name="ai_generating_image">Generating image (may take 30–60s)...</string>
-    <string name="ai_image_mode_banner">Image Mode ON — describe any picture, wallpaper, or diagram</string>
-    <string name="ai_chat_placeholder">Ask anything, chat openly, or describe an image...</string>
-    <string name="ai_image_placeholder">Describe the image to generate...</string>
-    <string name="ai_prompt_study_25m">Set 25m 00s Study Timer</string>
-    <string name="ai_prompt_generate_image">Create a cozy night study desk wallpaper</string>
-    <string name="ai_prompt_add_exam">New Year ka live event add kardo</string>
-    <string name="ai_prompt_save_note">Save a quick study tip note</string>
+    <string name="ai_chat_subtitle">Fast study mentor, links, diagrams &amp; timers</string>
+    <string name="ai_welcome_message">Salam! Main tumhara NoorStudy AI mentor hoon — concepts simply samjho, clickable NCERT/Khan Academy/YouTube study links lo, labeled diagrams banao, quick quizzes khelo, ya exact timers set karo. Aaj kya padhna hai?</string>
+    <string name="ai_thinking">Thinking fast...</string>
+    <string name="ai_streaming_live">Typing live...</string>
+    <string name="ai_generating_image">Creating study diagram / image...</string>
+    <string name="ai_image_mode_banner">Image Mode ON — describe any study diagram, concept visual, or illustration</string>
+    <string name="ai_chat_placeholder">Ask any study doubt, quiz me, or describe a diagram...</string>
+    <string name="ai_image_placeholder">Describe the study diagram or image...</string>
+    <string name="ai_chip_explain_simply">Explain Simply</string>
+    <string name="ai_chip_study_links">Study Links &amp; Resources</string>
+    <string name="ai_chip_create_diagram">Create Diagram/Image</string>
+    <string name="ai_chip_quick_quiz">Quick Quiz</string>
+    <string name="ai_study_resources_label">STUDY LINKS &amp; RESOURCES</string>
+    <string name="cd_open_study_link">Open study link</string>
     <string name="ai_tap_view_live_timer">Tap to view live countdown →</string>
     <string name="ai_tap_preview_image">Tap image to view full screen</string>
     <string name="ai_new_chat">New Chat</string>
@@ -143,4 +146,63 @@
     <string name="startup_error_subtitle">NoorStudy ran into a configuration or startup error. You can retry or continue safely in offline mode.</string>
     <string name="startup_error_retry">Retry</string>
     <string name="startup_error_offline">Continue in Offline Mode</string>
+
+    <!-- In-App Auto Updater -->
+    <string name="update_dialog_title">New Update Available!</string>
+    <string name="update_dialog_subtitle">A newer build (Build #%1$d) of NoorStudy is ready to download and install.</string>
+    <string name="update_action_now">Update Now</string>
+    <string name="update_action_later">Later</string>
+    <string name="update_downloading_percent">Downloading update… %1$d%%</string>
+    <string name="update_downloading_indeterminate">Downloading update APK…</string>
+    <string name="update_ready_install_title">Update Downloaded</string>
+    <string name="update_ready_install_body">Tap Install APK to apply the latest version of NoorStudy.</string>
+    <string name="update_permission_needed_body">Allow NoorStudy to install updates in Android settings, then return and tap Install APK.</string>
+    <string name="update_action_open_settings">Allow &amp; Open Settings</string>
+    <string name="update_action_install_apk">Install APK</string>
+    <string name="update_action_retry">Retry Download</string>
+    <string name="update_download_failed">Could not download update: %1$s</string>
+
+    <!-- Planner Tab (Dual Calendar + Advanced To-Do) -->
+    <string name="nav_planner">Planner</string>
+    <string name="planner_hijri_adjust">Hijri</string>
+    <string name="planner_today">Today</string>
+    <string name="planner_tasks_today_title">Today\'s To-Do List</string>
+    <string name="planner_tasks_date_title">Tasks • %1$s</string>
+    <string name="planner_add_task">Add Task</string>
+    <string name="planner_progress_summary">%1$d/%2$d Tasks Done — %3$d%%</string>
+    <string name="planner_filter_all">All (%1$d)</string>
+    <string name="planner_filter_pending">Pending (%1$d)</string>
+    <string name="planner_filter_done">Done (%1$d)</string>
+    <string name="planner_empty_title">No tasks for this date yet</string>
+    <string name="planner_empty_filtered_title">No tasks match this filter</string>
+    <string name="planner_empty_subtitle">Tap "+ Add Task" to plan your study targets with priority and reminder time.</string>
+    <string name="dialog_add_task_title">Add Study Task</string>
+    <string name="dialog_edit_task_title">Edit Study Task</string>
+    <string name="placeholder_task_title">Task title (e.g. Solve 20 Physics numericals)</string>
+    <string name="label_task_subject">Subject / Category</string>
+    <string name="label_task_priority">Priority</string>
+    <string name="priority_high">High</string>
+    <string name="priority_medium">Medium</string>
+    <string name="priority_low">Low</string>
+    <string name="placeholder_task_reminder">Optional time reminder</string>
+    <string name="cd_prev_month">Previous month</string>
+    <string name="cd_next_month">Next month</string>
+    <string name="cd_toggle_task">Toggle task completion</string>
+    <string name="cd_edit_task">Edit task</string>
+    <string name="cd_delete_task">Delete task</string>
+    <string name="cd_clear_reminder">Clear reminder time</string>
+    <string name="msg_task_saved">Task saved!</string>
+
+    <!-- Study Bell Daily Goals -->
+    <string name="goals_card_title">Today\'s Study Goals</string>
+    <string name="goals_add_button">Add Goal</string>
+    <string name="goals_progress_pending">%1$d/%2$d Goals Done — Complete all to lock today\'s streak!</string>
+    <string name="goals_progress_completed">%1$d/%2$d Goals Done — Today\'s streak locked!</string>
+    <string name="goals_empty_hint">Add daily recurring study goals (e.g., "2 hrs Physics", "Revise Notes"). Tick off all goals to automatically complete today\'s streak!</string>
+    <string name="dialog_add_goal_title">Add Daily Study Goal</string>
+    <string name="placeholder_goal_title">e.g. 2 hrs Physics, Revise Notes</string>
+    <string name="goals_quick_suggestions">Quick ideas:</string>
+    <string name="cd_toggle_goal">Toggle daily goal completion</string>
+    <string name="cd_delete_goal">Delete daily goal</string>
+    <string name="msg_goals_streak_unlocked">All daily goals done! Today\'s Study Streak locked!</string>
 </resources>

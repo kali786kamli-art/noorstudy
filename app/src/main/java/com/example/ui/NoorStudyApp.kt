@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,8 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
@@ -60,8 +61,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,9 +73,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.DailyStudyGoalDoc
 import com.example.data.NoteCategoryDoc
+import com.example.data.TodoTaskDoc
 import com.example.ui.screens.AiChatDialog
 import com.example.ui.screens.NotepadScreen
+import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StudyBellScreen
 import com.example.ui.screens.TimerScreen
@@ -102,6 +108,21 @@ fun NoorStudyApp(
     onDeleteCategory: (NoteCategoryDoc) -> Unit,
     onSaveNote: (existingId: String?, category: String, title: String, text: String) -> Unit,
     onDeleteNote: (String) -> Unit,
+    onChangeHijriDayOffset: (Int) -> Unit,
+    onSaveTodoTask: (
+        existingId: String?,
+        dateKey: String,
+        title: String,
+        category: String,
+        priority: String,
+        reminderTime: String,
+        completed: Boolean
+    ) -> Unit,
+    onToggleTodoTaskCompleted: (TodoTaskDoc) -> Unit,
+    onDeleteTodoTask: (String) -> Unit,
+    onAddDailyStudyGoal: (String) -> Unit,
+    onToggleDailyStudyGoal: (DailyStudyGoalDoc) -> Unit,
+    onDeleteDailyStudyGoal: (String) -> Unit,
     onSendAiMessage: (String) -> Unit,
     onGenerateAiImage: (String) -> Unit,
     onNewAiChat: () -> Unit,
@@ -240,13 +261,28 @@ fun NoorStudyApp(
                             onDeleteEvent = onDeleteCountdownEvent
                         )
 
+                        NoorTab.PLANNER -> PlannerScreen(
+                            todayDateKey = uiState.todayDateKey,
+                            hijriDayOffset = uiState.hijriDayOffset,
+                            allTasks = uiState.todoTasks,
+                            onChangeHijriDayOffset = onChangeHijriDayOffset,
+                            onSaveTask = onSaveTodoTask,
+                            onToggleTaskCompleted = onToggleTodoTaskCompleted,
+                            onDeleteTask = onDeleteTodoTask
+                        )
+
                         NoorTab.BELL -> StudyBellScreen(
+                            todayDateKey = uiState.todayDateKey,
+                            dailyGoals = uiState.dailyStudyGoals,
                             currentStreak = uiState.streakStats.currentStreak,
                             bestStreak = uiState.streakStats.bestStreak,
                             totalDays = uiState.streakStats.totalDays,
                             isTappedToday = uiState.streakStats.isTappedToday,
                             soundEnabled = uiState.soundEnabled,
                             last7Days = uiState.streakStats.last7Days,
+                            onAddDailyGoal = onAddDailyStudyGoal,
+                            onToggleDailyGoal = onToggleDailyStudyGoal,
+                            onDeleteDailyGoal = onDeleteDailyStudyGoal,
                             onRingStudyBell = onRingStudyBell,
                             onToggleSound = onToggleSound
                         )
@@ -290,6 +326,7 @@ fun NoorStudyApp(
             messages = aiChatState.messages,
             isLoading = aiChatState.isLoading,
             isGeneratingImage = aiChatState.isGeneratingImage,
+            streamingReplyText = aiChatState.streamingReplyText,
             errorMessage = aiChatState.errorMessage,
             onSendMessage = onSendAiMessage,
             onGenerateImage = onGenerateAiImage,
@@ -336,16 +373,16 @@ private fun NoorStudyHeader(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colors.gold),
+                        .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.DarkMode,
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_noorstudy_brand_mark),
                         contentDescription = stringResource(R.string.cd_app_logo),
-                        tint = colors.textOnGold,
-                        modifier = Modifier.size(22.dp)
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
 
@@ -449,8 +486,8 @@ private fun NoorStudyBottomNav(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BottomNavTab(
@@ -461,6 +498,15 @@ private fun NoorStudyBottomNav(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("nav_timer")
+            )
+            BottomNavTab(
+                icon = Icons.Outlined.CalendarMonth,
+                label = stringResource(R.string.nav_planner),
+                active = activeTab == NoorTab.PLANNER,
+                onClick = { onSelectTab(NoorTab.PLANNER) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_planner")
             )
             BottomNavTab(
                 icon = Icons.Outlined.Notifications,
@@ -507,27 +553,28 @@ private fun BottomNavTab(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(pillColor)
             .clickable(onClick = onClick)
             .defaultMinSize(minHeight = 52.dp)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 7.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = contentColor,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(21.dp)
         )
         Text(
             text = label,
-            fontSize = 11.5.sp,
+            fontSize = 10.5.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

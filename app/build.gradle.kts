@@ -13,11 +13,12 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
     applicationId = "com.aistudio.noorstudy.qwmzkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = ciRunNumber
+    versionName = "1.0.$ciRunNumber"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -88,12 +89,15 @@ val activeMainSourcePaths = setOf(
   "com/example/ui/screens/AiChatSheet.kt",
   "com/example/ui/screens/AuthScreen.kt",
   "com/example/ui/screens/NotepadScreen.kt",
+  "com/example/ui/screens/PlannerScreen.kt",
   "com/example/ui/screens/ProfileScreen.kt",
   "com/example/ui/screens/StudyBellScreen.kt",
   "com/example/ui/screens/TimerScreen.kt",
   "com/example/ui/theme/Color.kt",
   "com/example/ui/theme/Theme.kt",
   "com/example/ui/theme/Type.kt",
+  "com/example/update/AppUpdateManager.kt",
+  "com/example/util/HijriCalendar.kt",
   "com/example/util/IndiaTime.kt",
 )
 val mainJavaRootPrefix =

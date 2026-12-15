@@ -244,3 +244,96 @@ test("Owner can manage countdowns, checkIns, categories, and notes with exact Ko
   );
   await assertSucceeds(noteRef.delete());
 });
+
+test("Owner can manage Planner todos, daily studyGoals, and hijriDayOffset while cross-user access is denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, now))
+  );
+
+  // Valid hijriDayOffset (-1..1) succeeds; out-of-range fails
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      hijriDayOffset: -1,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      hijriDayOffset: 3,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Planner To-Do CRUD
+  const todoRef = aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_1");
+  await assertSucceeds(
+    todoRef.set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-15",
+      title: "Solve Electrostatics numericals",
+      category: "Physics",
+      priority: "HIGH",
+      reminderTime: "07:30 pm",
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    todoRef.update({
+      completed: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Invalid priority rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_bad").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-15",
+      title: "Bad priority",
+      category: "Physics",
+      priority: "URGENT",
+      reminderTime: "",
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  // Cross-user & unauth denied
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("todos").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("todos").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_1").delete());
+  await assertSucceeds(todoRef.delete());
+
+  // Daily Study Goals CRUD
+  const goalRef = aliceDb.collection("users").doc(ALICE_UID).collection("studyGoals").doc("goal_1");
+  await assertSucceeds(
+    goalRef.set({
+      userId: ALICE_UID,
+      title: "2 hrs Physics",
+      completedDateKey: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    goalRef.update({
+      completedDateKey: "2026-12-15",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    goalRef.update({
+      completedDateKey: "not-a-date",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("studyGoals").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("studyGoals").get());
+  await assertSucceeds(goalRef.delete());
+});

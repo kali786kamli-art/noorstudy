@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddComment
@@ -67,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -78,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ai.AiStudyLink
 import com.example.ui.components.EmeraldTextField
 import com.example.ui.components.GoldButton
 import com.example.ui.theme.NoorStudyThemeTokens
@@ -92,7 +97,8 @@ data class AiChatMessage(
     val actionBadge: String? = null,
     val exactCountdownText: String? = null,
     val hasTimerAction: Boolean = false,
-    val imagePath: String? = null
+    val imagePath: String? = null,
+    val studyLinks: List<AiStudyLink> = emptyList()
 )
 
 data class AiChatSession(
@@ -109,6 +115,7 @@ fun AiChatDialog(
     messages: List<AiChatMessage>,
     isLoading: Boolean,
     isGeneratingImage: Boolean,
+    streamingReplyText: String?,
     errorMessage: String?,
     onSendMessage: (String) -> Unit,
     onGenerateImage: (String) -> Unit,
@@ -127,16 +134,17 @@ fun AiChatDialog(
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
-    val quickPrompts = listOf(
-        stringResource(R.string.ai_prompt_generate_image),
-        stringResource(R.string.ai_prompt_add_exam),
-        stringResource(R.string.ai_prompt_study_25m),
-        stringResource(R.string.ai_prompt_save_note)
+    val quickChips = listOf(
+        stringResource(R.string.ai_chip_explain_simply),
+        stringResource(R.string.ai_chip_study_links),
+        stringResource(R.string.ai_chip_create_diagram),
+        stringResource(R.string.ai_chip_quick_quiz)
     )
 
-    LaunchedEffect(messages.size, isLoading, isGeneratingImage, showHistory) {
-        if (!showHistory && messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, streamingReplyText, isLoading, isGeneratingImage, showHistory) {
+        if (!showHistory && (messages.isNotEmpty() || !streamingReplyText.isNullOrBlank())) {
+            val targetIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            listState.animateScrollToItem(targetIndex)
         }
     }
 
@@ -345,8 +353,23 @@ fun AiChatDialog(
                                 }
                             }
 
-                            if (isLoading) {
-                                item {
+                            if (isLoading && !isGeneratingImage && !streamingReplyText.isNullOrBlank()) {
+                                item(key = "streaming_reply_bubble") {
+                                    AiMessageBubble(
+                                        message = AiChatMessage(
+                                            id = "streaming",
+                                            text = streamingReplyText,
+                                            isFromUser = false
+                                        ),
+                                        allowActions = false,
+                                        isStreaming = true,
+                                        onViewTimer = onDismiss,
+                                        onPreviewImage = {},
+                                        onDeleteMessage = {}
+                                    )
+                                }
+                            } else if (isLoading) {
+                                item(key = "loading_indicator") {
                                     Row(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(16.dp))
@@ -429,7 +452,7 @@ fun AiChatDialog(
                             }
                         }
 
-                        // Quick Suggestion Chips
+                        // Quick Study Prompt Chips
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -437,27 +460,63 @@ fun AiChatDialog(
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            quickPrompts.forEachIndexed { idx, promptText ->
+                            quickChips.forEachIndexed { idx, chipLabel ->
+                                val isDiagramChip = idx == 2
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(colors.buttonSurface)
-                                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                                        .background(if (isDiagramChip) colors.goldBadgeFill else colors.buttonSurface)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isDiagramChip) colors.goldBadgeBorder else colors.buttonBorder,
+                                            shape = RoundedCornerShape(50)
+                                        )
                                         .clickable(enabled = !isLoading) {
-                                            if (idx == 0) {
-                                                onGenerateImage(promptText)
-                                            } else {
-                                                onSendMessage(promptText)
+                                            val topic = inputText.trim()
+                                            inputText = ""
+                                            when (idx) {
+                                                0 -> {
+                                                    val query = if (topic.isNotEmpty()) {
+                                                        "Explain simply with clear bullet points and real-life examples: $topic"
+                                                    } else {
+                                                        "Explain photosynthesis simply with easy bullet points, a quick memory tip, and study links"
+                                                    }
+                                                    onSendMessage(query)
+                                                }
+                                                1 -> {
+                                                    val query = if (topic.isNotEmpty()) {
+                                                        "Give me structured study notes and clickable NCERT, Khan Academy, YouTube, and Wikipedia links for: $topic"
+                                                    } else {
+                                                        "Share the best clickable study links and resources (NCERT, Khan Academy, YouTube, Wikipedia) for Science & Maths revision"
+                                                    }
+                                                    onSendMessage(query)
+                                                }
+                                                2 -> {
+                                                    val prompt = if (topic.isNotEmpty()) {
+                                                        "Clean labeled educational study diagram of $topic, crisp modern textbook illustration"
+                                                    } else {
+                                                        "Clean labeled educational diagram of a plant cell showing nucleus, chloroplast, mitochondria, and vacuole"
+                                                    }
+                                                    onGenerateImage(prompt)
+                                                }
+                                                else -> {
+                                                    val query = if (topic.isNotEmpty()) {
+                                                        "Give me an energetic 3-question Quick Quiz with clear answers on: $topic"
+                                                    } else {
+                                                        "Give me a fun 3-question Quick Quiz on Physics & Biology concepts with short explanations!"
+                                                    }
+                                                    onSendMessage(query)
+                                                }
                                             }
                                         }
                                         .padding(horizontal = 12.dp, vertical = 7.dp)
                                         .testTag("ai_quick_prompt_$idx")
                                 ) {
                                     Text(
-                                        text = promptText,
-                                        color = colors.textBody,
+                                        text = chipLabel,
+                                        color = if (isDiagramChip) colors.goldBright else colors.textBody,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
@@ -757,13 +816,42 @@ private fun AiChatHistoryPanel(
 private fun AiMessageBubble(
     message: AiChatMessage,
     allowActions: Boolean,
+    isStreaming: Boolean = false,
     onViewTimer: () -> Unit,
     onPreviewImage: (String) -> Unit,
     onDeleteMessage: () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var copied by remember(message.id) { mutableStateOf(false) }
+
+    val resolvedStudyLinks = remember(message.studyLinks, message.text, message.isFromUser) {
+        if (message.isFromUser) {
+            emptyList()
+        } else {
+            val combined = LinkedHashMap<String, AiStudyLink>()
+            message.studyLinks.forEach { link ->
+                if (link.url.startsWith("https://", ignoreCase = true) ||
+                    link.url.startsWith("http://", ignoreCase = true)
+                ) {
+                    combined.putIfAbsent(link.url, link)
+                }
+            }
+            val urlRegex = Regex("""https?://[^\s)\]>,"']+""")
+            urlRegex.findAll(message.text).forEach { match ->
+                val rawUrl = match.value.trimEnd('.', ',', ';', '!', '?')
+                if (rawUrl.isNotBlank() && !combined.containsKey(rawUrl)) {
+                    val hostLabel = runCatching { Uri.parse(rawUrl).host?.removePrefix("www.") }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: rawUrl
+                    combined[rawUrl] = AiStudyLink(label = hostLabel, url = rawUrl)
+                }
+            }
+            combined.values.take(5)
+        }
+    }
 
     val loadedBitmap by produceState<Bitmap?>(initialValue = null, key1 = message.imagePath) {
         val path = message.imagePath
@@ -842,6 +930,87 @@ private fun AiMessageBubble(
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            if (resolvedStudyLinks.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.ai_study_resources_label),
+                        color = colors.goldBright,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    resolvedStudyLinks.forEachIndexed { index, link ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.deepInset)
+                                .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                }
+                                .defaultMinSize(minHeight = 44.dp)
+                                .padding(horizontal = 11.dp, vertical = 8.dp)
+                                .testTag("ai_study_link_${message.id}_$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = link.label,
+                                    color = colors.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = link.url.removePrefix("https://").removePrefix("http://"),
+                                    color = colors.emerald,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = stringResource(R.string.cd_open_study_link),
+                                tint = colors.gold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isStreaming) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        color = colors.gold,
+                        strokeWidth = 1.8.dp
+                    )
+                    Text(
+                        text = stringResource(R.string.ai_streaming_live),
+                        color = colors.textMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
