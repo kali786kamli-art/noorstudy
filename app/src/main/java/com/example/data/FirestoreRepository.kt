@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -21,9 +20,24 @@ import kotlinx.coroutines.tasks.await
 class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSource {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        run {
+            val appCtx = context.applicationContext
+            val resId = appCtx.resources.getIdentifier(
+                "firestore_database_id",
+                "string",
+                appCtx.packageName
+            )
+            val dbId = if (resId != 0) {
+                runCatching { appCtx.getString(resId) }.getOrNull()?.trim().orEmpty()
+            } else {
+                ""
+            }
+            if (dbId.isNotEmpty()) {
+                FirebaseFirestore.getInstance(dbId)
+            } else {
+                FirebaseFirestore.getInstance()
+            }
+        }
     )
 
     private val auth = Firebase.auth
