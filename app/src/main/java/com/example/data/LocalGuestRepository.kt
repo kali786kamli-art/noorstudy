@@ -30,6 +30,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     private val studyGoalsFlow = MutableStateFlow<List<DailyStudyGoalDoc>>(emptyList())
     private val doubtsFlow = MutableStateFlow<List<StudyDoubtDoc>>(emptyList())
     private val doubtSolutionsFlow = MutableStateFlow<List<DoubtSolutionDoc>>(emptyList())
+    private val studyFoldersFlow = MutableStateFlow<List<StudyFolderDoc>>(emptyList())
+    private val studyFilesFlow = MutableStateFlow<List<StudyFileDoc>>(emptyList())
 
     companion object {
         private const val KEY_SEEDED = "guest_seeded"
@@ -57,6 +59,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         private const val KEY_STUDY_GOALS_JSON = "guest_study_goals_json"
         private const val KEY_DOUBTS_JSON = "guest_doubts_json"
         private const val KEY_DOUBT_SOLUTIONS_JSON = "guest_doubt_solutions_json"
+        private const val KEY_STUDY_FOLDERS_JSON = "guest_study_folders_json"
+        private const val KEY_STUDY_FILES_JSON = "guest_study_files_json"
 
         private val ISO_DATE_TIME_REGEX =
             Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$")
@@ -76,6 +80,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     override fun observeDailyStudyGoals(uid: String): Flow<List<DailyStudyGoalDoc>> = studyGoalsFlow.asStateFlow()
     override fun observeDoubts(uid: String): Flow<List<StudyDoubtDoc>> = doubtsFlow.asStateFlow()
     override fun observeDoubtSolutions(uid: String): Flow<List<DoubtSolutionDoc>> = doubtSolutionsFlow.asStateFlow()
+    override fun observeStudyFolders(uid: String): Flow<List<StudyFolderDoc>> = studyFoldersFlow.asStateFlow()
+    override fun observeStudyFiles(uid: String): Flow<List<StudyFileDoc>> = studyFilesFlow.asStateFlow()
 
     override suspend fun ensureUserInitialized(
         initialName: String?,
@@ -142,6 +148,24 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         prefs.edit().putStringSet(KEY_CHECKINS_SET, updated).apply()
         checkInsFlow.value = updated
         return Result.success(true)
+    }
+
+    override suspend fun toggleStudyCheckInDate(dateKey: String): Result<Boolean> {
+        if (!DATE_KEY_REGEX.matches(dateKey)) {
+            return Result.failure(IllegalArgumentException("Invalid date key"))
+        }
+        val current = checkInsFlow.value
+        val added: Boolean
+        val updated = if (dateKey in current) {
+            added = false
+            current - dateKey
+        } else {
+            added = true
+            current + dateKey
+        }
+        prefs.edit().putStringSet(KEY_CHECKINS_SET, updated).apply()
+        checkInsFlow.value = updated
+        return Result.success(added)
     }
 
     override suspend fun setSoundEnabled(enabled: Boolean): Result<Unit> {
@@ -409,6 +433,70 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         return Result.success(Unit)
     }
 
+    override suspend fun addStudyFolder(rawName: String, existingNames: List<String>): Result<Unit> {
+        val cleanName = rawName.trim().take(40)
+        if (cleanName.isEmpty()) return Result.success(Unit)
+        if (existingNames.any { it.equals(cleanName, ignoreCase = true) } ||
+            studyFoldersFlow.value.any { it.name.equals(cleanName, ignoreCase = true) }
+        ) {
+            return Result.success(Unit)
+        }
+        val doc = StudyFolderDoc(
+            id = UUID.randomUUID().toString(),
+            userId = "guest",
+            name = cleanName,
+            createdAt = Timestamp(Date())
+        )
+        val updated = studyFoldersFlow.value + doc
+        saveStudyFoldersToDisk(updated)
+        studyFoldersFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteStudyFolder(folderId: String): Result<Unit> {
+        val updated = studyFoldersFlow.value.filterNot { it.id == folderId }
+        saveStudyFoldersToDisk(updated)
+        studyFoldersFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun addStudyFile(
+        folderName: String,
+        rawTitle: String,
+        fileType: String,
+        uriOrUrl: String,
+        localPath: String
+    ): Result<Unit> {
+        val cleanTitle = rawTitle.trim().take(120)
+        if (cleanTitle.isEmpty()) {
+            return Result.failure(IllegalArgumentException("File title cannot be empty"))
+        }
+        val cleanFolder = folderName.trim().take(40).ifEmpty { StudyFileDoc.DEFAULT_FOLDER }
+        val cleanType = fileType.trim().uppercase().takeIf { it in StudyFileDoc.VALID_TYPES }
+            ?: StudyFileDoc.TYPE_DOC
+        val doc = StudyFileDoc(
+            id = UUID.randomUUID().toString(),
+            userId = "guest",
+            folderName = cleanFolder,
+            title = cleanTitle,
+            fileType = cleanType,
+            uriOrUrl = uriOrUrl.trim().take(500),
+            localPath = localPath.trim().take(300),
+            createdAt = Timestamp(Date())
+        )
+        val updated = listOf(doc) + studyFilesFlow.value
+        saveStudyFilesToDisk(updated)
+        studyFilesFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteStudyFile(fileId: String): Result<Unit> {
+        val updated = studyFilesFlow.value.filterNot { it.id == fileId }
+        saveStudyFilesToDisk(updated)
+        studyFilesFlow.value = updated
+        return Result.success(Unit)
+    }
+
     override suspend fun postDoubt(
         authorName: String,
         authorStreak: Int,
@@ -548,6 +636,9 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                 updatedAt = now
             )
         }
+        val defaultFolders = StudyFileDoc.DEFAULT_FOLDERS.mapIndexed { idx, name ->
+            StudyFolderDoc(id = "guest_folder_$idx", userId = "guest", name = name, createdAt = now)
+        }
         saveProfileToDisk(profile)
         saveCategoriesToDisk(defaultCats)
         saveCountdownsToDisk(defaultEvents)
@@ -556,6 +647,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         saveStudyGoalsToDisk(emptyList())
         saveDoubtsToDisk(emptyList())
         saveDoubtSolutionsToDisk(emptyList())
+        saveStudyFoldersToDisk(defaultFolders)
+        saveStudyFilesToDisk(emptyList())
         prefs.edit()
             .putStringSet(KEY_CHECKINS_SET, emptySet())
             .putBoolean(KEY_SEEDED, true)
@@ -569,6 +662,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         studyGoalsFlow.value = emptyList()
         doubtsFlow.value = emptyList()
         doubtSolutionsFlow.value = emptyList()
+        studyFoldersFlow.value = defaultFolders
+        studyFilesFlow.value = emptyList()
         checkInsFlow.value = emptySet()
     }
 
@@ -610,6 +705,16 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         studyGoalsFlow.value = parseStudyGoals(prefs.getString(KEY_STUDY_GOALS_JSON, "[]").orEmpty())
         doubtsFlow.value = parseDoubts(prefs.getString(KEY_DOUBTS_JSON, "[]").orEmpty())
         doubtSolutionsFlow.value = parseDoubtSolutions(prefs.getString(KEY_DOUBT_SOLUTIONS_JSON, "[]").orEmpty())
+        val parsedFolders = parseStudyFolders(prefs.getString(KEY_STUDY_FOLDERS_JSON, "").orEmpty())
+        studyFoldersFlow.value = if (parsedFolders.isNotEmpty()) {
+            parsedFolders
+        } else {
+            val now = Timestamp(Date())
+            StudyFileDoc.DEFAULT_FOLDERS.mapIndexed { idx, name ->
+                StudyFolderDoc(id = "guest_folder_$idx", userId = "guest", name = name, createdAt = now)
+            }
+        }
+        studyFilesFlow.value = parseStudyFiles(prefs.getString(KEY_STUDY_FILES_JSON, "[]").orEmpty())
     }
 
     private fun defaultProfile(): UserProfileDoc = UserProfileDoc(
@@ -906,6 +1011,69 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                 text = obj.optString("text", ""),
                 photoLocalPath = obj.optString("photoLocalPath", ""),
                 videoLabel = obj.optString("videoLabel", ""),
+                createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis())))
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveStudyFoldersToDisk(list: List<StudyFolderDoc>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("name", item.name)
+                    put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+                }
+            )
+        }
+        prefs.edit().putString(KEY_STUDY_FOLDERS_JSON, arr.toString()).apply()
+    }
+
+    private fun parseStudyFolders(raw: String): List<StudyFolderDoc> = runCatching {
+        if (raw.isBlank()) return emptyList()
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { idx ->
+            val obj = arr.getJSONObject(idx)
+            StudyFolderDoc(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                userId = "guest",
+                name = obj.optString("name", StudyFileDoc.DEFAULT_FOLDER),
+                createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis())))
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveStudyFilesToDisk(list: List<StudyFileDoc>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("folderName", item.folderName)
+                    put("title", item.title)
+                    put("fileType", item.fileType)
+                    put("uriOrUrl", item.uriOrUrl)
+                    put("localPath", item.localPath)
+                    put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+                }
+            )
+        }
+        prefs.edit().putString(KEY_STUDY_FILES_JSON, arr.toString()).apply()
+    }
+
+    private fun parseStudyFiles(raw: String): List<StudyFileDoc> = runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { idx ->
+            val obj = arr.getJSONObject(idx)
+            StudyFileDoc(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                userId = "guest",
+                folderName = obj.optString("folderName", StudyFileDoc.DEFAULT_FOLDER),
+                title = obj.optString("title", "Untitled File"),
+                fileType = obj.optString("fileType", StudyFileDoc.TYPE_DOC),
+                uriOrUrl = obj.optString("uriOrUrl", ""),
+                localPath = obj.optString("localPath", ""),
                 createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis())))
             )
         }

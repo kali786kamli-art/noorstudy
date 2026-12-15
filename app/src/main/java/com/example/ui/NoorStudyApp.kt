@@ -76,9 +76,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ai.AiMentorMode
+import com.example.ai.EnglishPracticeLevel
 import com.example.data.DailyStudyGoalDoc
 import com.example.data.NoteCategoryDoc
 import com.example.data.StudyDoubtDoc
+import com.example.data.StudyFolderDoc
 import com.example.data.TodoTaskDoc
 import com.example.ui.components.GoldButton
 import com.example.ui.screens.AiChatDialog
@@ -88,6 +91,7 @@ import com.example.ui.screens.NotepadScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StudyBellScreen
+import com.example.ui.screens.StudyFoldersScreen
 import com.example.ui.theme.NoorStudyThemeTokens
 import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
@@ -95,7 +99,8 @@ import java.util.Locale
 private enum class HomeToolPanel {
     CALENDAR,
     NOTES,
-    GOAL_STREAK
+    GOAL_STREAK,
+    STUDY_FOLDERS
 }
 
 @Composable
@@ -150,6 +155,17 @@ fun NoorStudyApp(
     onAddDailyStudyGoal: (String) -> Unit,
     onToggleDailyStudyGoal: (DailyStudyGoalDoc) -> Unit,
     onDeleteDailyStudyGoal: (String) -> Unit,
+    onToggleCheckInDate: (String) -> Unit,
+    onAddStudyFolder: (String) -> Unit,
+    onDeleteStudyFolder: (String) -> Unit,
+    onAddStudyFile: (
+        folderName: String,
+        title: String,
+        fileType: String,
+        uriOrUrl: String,
+        localPath: String
+    ) -> Unit,
+    onDeleteStudyFile: (String) -> Unit,
     onPostDoubt: (
         subject: String,
         topic: String,
@@ -163,6 +179,8 @@ fun NoorStudyApp(
     onDeleteDoubt: (String) -> Unit,
     onAddDoubtSolution: (doubtId: String, text: String, photoLocalPath: String, videoLabel: String) -> Unit,
     onDeleteDoubtSolution: (String) -> Unit,
+    onSelectAiMentorMode: (AiMentorMode) -> Unit,
+    onSelectEnglishLevel: (EnglishPracticeLevel) -> Unit,
     onSendAiMessage: (String) -> Unit,
     onGenerateAiImage: (String) -> Unit,
     onNewAiChat: () -> Unit,
@@ -307,7 +325,9 @@ fun NoorStudyApp(
                             todayDateText = uiState.headerDateText,
                             todayDateKey = uiState.todayDateKey,
                             hijriDayOffset = uiState.hijriDayOffset,
+                            todoTasksCount = uiState.todoTasks.size,
                             notesCount = uiState.notes.size,
+                            studyFilesCount = uiState.studyFiles.size,
                             completedGoalsCount = completedGoalsToday,
                             totalGoalsCount = uiState.dailyStudyGoals.size,
                             currentStreak = uiState.streakStats.currentStreak,
@@ -320,6 +340,7 @@ fun NoorStudyApp(
                             onOpenCalendar = { activeToolPanel = HomeToolPanel.CALENDAR },
                             onOpenNotes = { activeToolPanel = HomeToolPanel.NOTES },
                             onOpenGoalStreak = { activeToolPanel = HomeToolPanel.GOAL_STREAK },
+                            onOpenStudyFolders = { activeToolPanel = HomeToolPanel.STUDY_FOLDERS },
                             onQuickCheckIn = onRingStudyBell,
                             onUpdateMainCountdown = onUpdateMainCountdown,
                             onAddEvent = onAddCountdownEvent,
@@ -393,12 +414,13 @@ fun NoorStudyApp(
         )
     }
 
-    // Full-screen Clean Page Views with Top Back Button for Calendar, Notes & PYQs, and Goal & Streak
+    // Full-screen Clean Page Views with Top Back Button for To-Do, Notes & PYQs, Goal & Streak, and Study Folders
     activeToolPanel?.let { panel ->
         val panelTitle = when (panel) {
-            HomeToolPanel.CALENDAR -> stringResource(R.string.block_calendar_title)
+            HomeToolPanel.CALENDAR -> stringResource(R.string.block_todo_title)
             HomeToolPanel.NOTES -> stringResource(R.string.block_notes_title)
             HomeToolPanel.GOAL_STREAK -> stringResource(R.string.block_goal_streak_title)
+            HomeToolPanel.STUDY_FOLDERS -> stringResource(R.string.block_folders_title)
         }
         ToolPanelOverlay(
             title = panelTitle,
@@ -440,23 +462,37 @@ fun NoorStudyApp(
                     onAddDailyGoal = onAddDailyStudyGoal,
                     onToggleDailyGoal = onToggleDailyStudyGoal,
                     onDeleteDailyGoal = onDeleteDailyStudyGoal,
+                    onToggleCheckInDate = onToggleCheckInDate,
                     onRingStudyBell = onRingStudyBell,
                     onToggleSound = onToggleSound
+                )
+
+                HomeToolPanel.STUDY_FOLDERS -> StudyFoldersScreen(
+                    folders = uiState.studyFolders,
+                    files = uiState.studyFiles,
+                    onAddFolder = onAddStudyFolder,
+                    onDeleteFolder = onDeleteStudyFolder,
+                    onAddFile = onAddStudyFile,
+                    onDeleteFile = onDeleteStudyFile
                 )
             }
         }
     }
 
-    // Full-screen AI Page View with Top Back Button
+    // Full-screen AI Mentor Page View with Top Back Button
     if (showAiChat) {
         AiChatDialog(
             activeSessionId = aiChatState.activeSessionId,
             sessions = aiChatState.sessions,
             messages = aiChatState.messages,
+            mentorMode = aiChatState.mentorMode,
+            englishLevel = aiChatState.englishLevel,
             isLoading = aiChatState.isLoading,
             isGeneratingImage = aiChatState.isGeneratingImage,
             streamingReplyText = aiChatState.streamingReplyText,
             errorMessage = aiChatState.errorMessage,
+            onSelectMentorMode = onSelectAiMentorMode,
+            onSelectEnglishLevel = onSelectEnglishLevel,
             onSendMessage = onSendAiMessage,
             onGenerateImage = onGenerateAiImage,
             onNewChat = onNewAiChat,

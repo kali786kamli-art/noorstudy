@@ -12,12 +12,15 @@ interface NoorStudyDataSource {
     fun observeDailyStudyGoals(uid: String): Flow<List<DailyStudyGoalDoc>>
     fun observeDoubts(uid: String): Flow<List<StudyDoubtDoc>>
     fun observeDoubtSolutions(uid: String): Flow<List<DoubtSolutionDoc>>
+    fun observeStudyFolders(uid: String): Flow<List<StudyFolderDoc>>
+    fun observeStudyFiles(uid: String): Flow<List<StudyFileDoc>>
 
     suspend fun ensureUserInitialized(initialName: String?, initialEmail: String?): Result<Unit>
     suspend fun updateMainCountdown(eventName: String?, dateIsoLocal: String): Result<Unit>
     suspend fun addCountdownEvent(name: String, targetDateIso: String): Result<Unit>
     suspend fun deleteCountdownEvent(eventId: String): Result<Unit>
     suspend fun recordStudyCheckIn(todayKey: String): Result<Boolean>
+    suspend fun toggleStudyCheckInDate(dateKey: String): Result<Boolean>
     suspend fun setSoundEnabled(enabled: Boolean): Result<Unit>
     suspend fun setHijriDayOffset(offset: Int): Result<Unit>
     suspend fun saveProfile(
@@ -58,6 +61,16 @@ interface NoorStudyDataSource {
     suspend fun addDailyStudyGoal(rawTitle: String): Result<Unit>
     suspend fun setDailyStudyGoalCompletedDate(goalId: String, completedDateKey: String): Result<Unit>
     suspend fun deleteDailyStudyGoal(goalId: String): Result<Unit>
+    suspend fun addStudyFolder(rawName: String, existingNames: List<String>): Result<Unit>
+    suspend fun deleteStudyFolder(folderId: String): Result<Unit>
+    suspend fun addStudyFile(
+        folderName: String,
+        rawTitle: String,
+        fileType: String,
+        uriOrUrl: String,
+        localPath: String
+    ): Result<Unit>
+    suspend fun deleteStudyFile(fileId: String): Result<Unit>
     suspend fun postDoubt(
         authorName: String,
         authorStreak: Int,

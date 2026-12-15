@@ -21,12 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -45,10 +46,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +74,9 @@ import com.example.ui.components.GoldButton
 import com.example.ui.components.HeroEmeraldCard
 import com.example.ui.theme.NoorStudyThemeTokens
 import com.example.util.HijriCalendar
+import com.example.util.IndiaTime
+import kotlinx.coroutines.launch
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -82,6 +87,18 @@ enum class TodoFilterMode {
 }
 
 private val WEEKDAY_LABELS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+
+private data class StripDateItem(
+    val dateKey: String,
+    val year: Int,
+    val month: Int,
+    val dayOfMonth: Int,
+    val weekdayShort: String,
+    val isFriday: Boolean
+)
+
+private const val STRIP_PAST_DAYS = 14
+private const val STRIP_FUTURE_DAYS = 30
 
 @Composable
 fun PlannerScreen(
@@ -103,16 +120,50 @@ fun PlannerScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
+    val scope = rememberCoroutineScope()
     val todayParts = remember(todayDateKey) {
         HijriCalendar.parseDateKey(todayDateKey) ?: Triple(2026, 12, 15)
     }
 
     var selectedDateKey by rememberSaveable { mutableStateOf(todayDateKey) }
-    var displayedYear by rememberSaveable { mutableIntStateOf(todayParts.first) }
-    var displayedMonth by rememberSaveable { mutableIntStateOf(todayParts.second) }
     var activeFilter by rememberSaveable { mutableStateOf(TodoFilterMode.ALL) }
     var showTaskDialog by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TodoTaskDoc?>(null) }
+
+    // Build single horizontal Gregorian + Hijri strip from -14 to +30 days around today
+    val stripDates = remember(todayDateKey) {
+        val cal = Calendar.getInstance(IndiaTime.TIME_ZONE).apply {
+            clear()
+            set(Calendar.YEAR, todayParts.first)
+            set(Calendar.MONTH, todayParts.second - 1)
+            set(Calendar.DAY_OF_MONTH, todayParts.third)
+            add(Calendar.DAY_OF_YEAR, -STRIP_PAST_DAYS)
+        }
+        List(STRIP_PAST_DAYS + STRIP_FUTURE_DAYS + 1) {
+            val y = cal.get(Calendar.YEAR)
+            val m = cal.get(Calendar.MONTH) + 1
+            val d = cal.get(Calendar.DAY_OF_MONTH)
+            val dow = cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
+            val item = StripDateItem(
+                dateKey = HijriCalendar.formatDateKey(y, m, d),
+                year = y,
+                month = m,
+                dayOfMonth = d,
+                weekdayShort = WEEKDAY_LABELS.getOrElse(dow) { "Day" },
+                isFriday = dow == 5
+            )
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            item
+        }
+    }
+
+    val stripListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (STRIP_PAST_DAYS - 2).coerceAtLeast(0)
+    )
+
+    val selectedParts = remember(selectedDateKey, todayParts) {
+        HijriCalendar.parseDateKey(selectedDateKey) ?: todayParts
+    }
 
     val tasksByDate = remember(allTasks) { allTasks.groupBy { it.dateKey } }
     val tasksForSelectedDate = remember(tasksByDate, selectedDateKey) {
@@ -153,15 +204,13 @@ fun PlannerScreen(
     val selectedGregorianText = remember(selectedDateKey) {
         HijriCalendar.formatGregorianShortDate(selectedDateKey)
     }
-    val isViewingTodayMonth = displayedYear == todayParts.first && displayedMonth == todayParts.second
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Dual Gregorian + Hijri Calendar Hero Card
+        // Horizontal Dual Gregorian + Hijri Date Strip Card
         HeroEmeraldCard(contentPadding = PaddingValues(16.dp)) {
-            // Top Header: Gregorian + Hijri Month/Year & Navigation
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -169,9 +218,9 @@ fun PlannerScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = HijriCalendar.formatGregorianMonthHeader(displayedYear, displayedMonth),
+                        text = HijriCalendar.formatGregorianMonthHeader(selectedParts.first, selectedParts.second),
                         color = colors.textPrimary,
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -179,11 +228,13 @@ fun PlannerScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = HijriCalendar.formatHijriMonthHeader(
-                            year = displayedYear,
-                            month = displayedMonth,
-                            dayOffset = hijriDayOffset
-                        ),
+                        text = selectedHijriText.ifBlank {
+                            HijriCalendar.formatHijriMonthHeader(
+                                year = selectedParts.first,
+                                month = selectedParts.second,
+                                dayOffset = hijriDayOffset
+                            )
+                        },
                         color = colors.goldBright,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -193,121 +244,19 @@ fun PlannerScreen(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (displayedMonth == 1) {
-                                displayedMonth = 12
-                                displayedYear -= 1
-                            } else {
-                                displayedMonth -= 1
-                            }
-                        },
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.buttonSurface)
-                            .border(1.dp, colors.buttonBorder, RoundedCornerShape(12.dp))
-                            .testTag("planner_prev_month")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = stringResource(R.string.cd_prev_month),
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            if (displayedMonth == 12) {
-                                displayedMonth = 1
-                                displayedYear += 1
-                            } else {
-                                displayedMonth += 1
-                            }
-                        },
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.buttonSurface)
-                            .border(1.dp, colors.buttonBorder, RoundedCornerShape(12.dp))
-                            .testTag("planner_next_month")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = stringResource(R.string.cd_next_month),
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Hijri Moon-Sighting +/- 1 Day Adjust Toggle + Today Jump Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.deepInset)
-                        .border(1.dp, colors.insetBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.planner_hijri_adjust),
-                        color = colors.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    listOf(-1, 0, 1).forEach { offset ->
-                        val isSelected = hijriDayOffset == offset
-                        val label = when (offset) {
-                            -1 -> "-1d"
-                            1 -> "+1d"
-                            else -> "0"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSelected) colors.gold else Color.Transparent)
-                                .clickable { onChangeHijriDayOffset(offset) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .testTag("hijri_offset_$offset"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (isSelected) colors.textOnGold else colors.textBody,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                if (!isViewingTodayMonth || selectedDateKey != todayDateKey) {
+                if (selectedDateKey != todayDateKey) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.goldBadgeFill)
                             .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(10.dp))
                             .clickable {
-                                displayedYear = todayParts.first
-                                displayedMonth = todayParts.second
                                 selectedDateKey = todayDateKey
+                                scope.launch {
+                                    stripListState.animateScrollToItem((STRIP_PAST_DAYS - 2).coerceAtLeast(0))
+                                }
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
                             .testTag("planner_jump_today"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -321,84 +270,87 @@ fun PlannerScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Weekday Header Row
+            // Hijri Moon-Sighting +/- 1 Day Adjust Toggle
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.deepInset)
+                    .border(1.dp, colors.insetBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                WEEKDAY_LABELS.forEach { dayName ->
-                    Text(
-                        text = dayName,
-                        color = if (dayName == "Fri") colors.emerald else colors.textMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
+                Text(
+                    text = stringResource(R.string.planner_hijri_adjust),
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                listOf(-1, 0, 1).forEach { offset ->
+                    val isSelected = hijriDayOffset == offset
+                    val label = when (offset) {
+                        -1 -> "-1d"
+                        1 -> "+1d"
+                        else -> "0"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isSelected) colors.gold else Color.Transparent)
+                            .clickable { onChangeHijriDayOffset(offset) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("hijri_offset_$offset"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) colors.textOnGold else colors.textBody,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Monthly Dual-Date Grid
-            val daysInMonth = remember(displayedYear, displayedMonth) {
-                HijriCalendar.daysInGregorianMonth(displayedYear, displayedMonth)
-            }
-            val startOffset = remember(displayedYear, displayedMonth) {
-                HijriCalendar.firstDayOfWeekOffset(displayedYear, displayedMonth)
-            }
-            val totalCells = startOffset + daysInMonth
-            val rowCount = (totalCells + 6) / 7
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (row in 0 until rowCount) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        for (col in 0 until 7) {
-                            val cellIndex = row * 7 + col
-                            val dayNum = cellIndex - startOffset + 1
-                            if (dayNum in 1..daysInMonth) {
-                                val cellDateKey = HijriCalendar.formatDateKey(
-                                    displayedYear,
-                                    displayedMonth,
-                                    dayNum
-                                )
-                                val hijri = remember(displayedYear, displayedMonth, dayNum, hijriDayOffset) {
-                                    HijriCalendar.fromGregorian(
-                                        displayedYear,
-                                        displayedMonth,
-                                        dayNum,
-                                        hijriDayOffset
-                                    )
-                                }
-                                val isToday = cellDateKey == todayDateKey
-                                val isSelected = cellDateKey == selectedDateKey
-                                val cellTasks = tasksByDate[cellDateKey].orEmpty()
-                                val hasPending = cellTasks.any { !it.completed }
-                                val hasAllDone = cellTasks.isNotEmpty() && !hasPending
-
-                                DualDateCell(
-                                    gregorianDay = dayNum,
-                                    hijriDay = hijri.day,
-                                    hijriShortMonth = if (hijri.day == 1) hijri.shortMonthName else null,
-                                    isToday = isToday,
-                                    isSelected = isSelected,
-                                    hasPendingTasks = hasPending,
-                                    hasAllTasksDone = hasAllDone,
-                                    onClick = { selectedDateKey = cellDateKey },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("calendar_day_$cellDateKey")
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+            // Single Horizontal Scrollable Gregorian & Hijri Date Strip
+            LazyRow(
+                state = stripListState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("planner_horizontal_date_strip"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(stripDates, key = { _, item -> item.dateKey }) { _, dateItem ->
+                    val hijri = remember(dateItem.dateKey, hijriDayOffset) {
+                        HijriCalendar.fromGregorian(
+                            dateItem.year,
+                            dateItem.month,
+                            dateItem.dayOfMonth,
+                            hijriDayOffset
+                        )
                     }
+                    val isToday = dateItem.dateKey == todayDateKey
+                    val isSelected = dateItem.dateKey == selectedDateKey
+                    val cellTasks = tasksByDate[dateItem.dateKey].orEmpty()
+                    val hasPending = cellTasks.any { !it.completed }
+                    val hasAllDone = cellTasks.isNotEmpty() && !hasPending
+
+                    HorizontalDualDatePill(
+                        weekdayShort = dateItem.weekdayShort,
+                        isFriday = dateItem.isFriday,
+                        gregorianDay = dateItem.dayOfMonth,
+                        hijriLabel = "${hijri.day} ${hijri.shortMonthName}",
+                        isToday = isToday,
+                        isSelected = isSelected,
+                        hasPendingTasks = hasPending,
+                        hasAllTasksDone = hasAllDone,
+                        onClick = { selectedDateKey = dateItem.dateKey },
+                        modifier = Modifier.testTag("calendar_day_${dateItem.dateKey}")
+                    )
                 }
             }
         }
@@ -620,10 +572,11 @@ fun PlannerScreen(
 }
 
 @Composable
-private fun DualDateCell(
+private fun HorizontalDualDatePill(
+    weekdayShort: String,
+    isFriday: Boolean,
     gregorianDay: Int,
-    hijriDay: Int,
-    hijriShortMonth: String?,
+    hijriLabel: String,
     isToday: Boolean,
     isSelected: Boolean,
     hasPendingTasks: Boolean,
@@ -632,63 +585,75 @@ private fun DualDateCell(
     modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     val bgColor = when {
         isSelected -> colors.gold
         isToday -> colors.checkFill
-        else -> colors.deepInset.copy(alpha = 0.72f)
+        else -> colors.deepInset
     }
     val borderColor = when {
         isSelected -> colors.goldBright
         isToday -> colors.emerald
-        else -> colors.insetBorder.copy(alpha = 0.75f)
+        else -> colors.insetBorder
     }
-    val gregorianColor = when {
-        isSelected -> colors.textOnGold
-        isToday -> colors.textPrimary
-        else -> colors.textPrimary
-    }
-    val hijriColor = when {
+    val weekdayColor = when {
         isSelected -> colors.textOnGold.copy(alpha = 0.85f)
-        hijriDay == 1 -> colors.emerald
-        else -> colors.gold
+        isFriday -> colors.emerald
+        else -> colors.textMuted
+    }
+    val gregorianColor = if (isSelected) colors.textOnGold else colors.textPrimary
+    val hijriColor = when {
+        isSelected -> colors.textOnGold.copy(alpha = 0.9f)
+        isToday -> colors.emerald
+        else -> colors.goldBright
     }
 
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 52.dp)
+            .width(64.dp)
+            .defaultMinSize(minHeight = 76.dp)
             .clip(shape)
             .background(bgColor)
             .border(if (isSelected || isToday) 1.5.dp else 1.dp, borderColor, shape)
             .clickable(onClick = onClick)
-            .padding(vertical = 5.dp, horizontal = 2.dp),
+            .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
+            text = weekdayShort,
+            color = weekdayColor,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
             text = gregorianDay.toString(),
             color = gregorianColor,
-            fontSize = 14.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
-            lineHeight = 16.sp
+            lineHeight = 20.sp
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = if (hijriShortMonth != null) "$hijriDay $hijriShortMonth" else hijriDay.toString(),
+            text = hijriLabel,
             color = hijriColor,
-            fontSize = if (hijriShortMonth != null) 8.5.sp else 10.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 12.sp,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Box(
             modifier = Modifier
                 .size(5.dp)
                 .clip(CircleShape)
                 .background(
                     when {
-                        hasPendingTasks -> if (isSelected) colors.textOnGold else colors.goldBright
+                        hasPendingTasks -> if (isSelected) colors.textOnGold else colors.amber
                         hasAllTasksDone -> if (isSelected) colors.textOnGold else colors.emerald
                         else -> Color.Transparent
                     }

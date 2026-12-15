@@ -231,6 +231,32 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["doubtId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "StudyFolder": {
+      "title": "StudyFolder",
+      "description": "Private study material folder owned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "createdAt"]
+    },
+    "StudyFile": {
+      "title": "StudyFile",
+      "description": "Private study file, image, or web link saved inside a user study folder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "folderName": { "type": "string" },
+        "title": { "type": "string" },
+        "fileType": { "type": "string" },
+        "uriOrUrl": { "type": "string" },
+        "localPath": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "folderName", "title", "fileType", "uriOrUrl", "localPath", "createdAt"]
     }
   },
   "firestore": {
@@ -261,6 +287,14 @@
     "/users/{userId}/studyGoals/{goalId}": {
       "schema": { "$ref": "#/entities/DailyStudyGoal" },
       "description": "User's private recurring daily study goals."
+    },
+    "/users/{userId}/studyFolders/{folderId}": {
+      "schema": { "$ref": "#/entities/StudyFolder" },
+      "description": "User's private study folders."
+    },
+    "/users/{userId}/studyFiles/{fileId}": {
+      "schema": { "$ref": "#/entities/StudyFile" },
+      "description": "User's private study files, diagrams, and links."
     },
     "/doubts/{doubtId}": {
       "schema": { "$ref": "#/entities/StudyDoubt" },

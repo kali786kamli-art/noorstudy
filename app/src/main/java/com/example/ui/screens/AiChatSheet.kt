@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
@@ -49,6 +56,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -85,13 +96,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ai.AiMentorMode
 import com.example.ai.AiStudyLink
+import com.example.ai.EnglishPracticeLevel
 import com.example.ui.components.EmeraldTextField
 import com.example.ui.components.GoldButton
 import com.example.ui.theme.NoorStudyThemeTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 data class AiChatMessage(
     val id: String,
@@ -116,10 +130,14 @@ fun AiChatDialog(
     activeSessionId: String,
     sessions: List<AiChatSession>,
     messages: List<AiChatMessage>,
+    mentorMode: AiMentorMode,
+    englishLevel: EnglishPracticeLevel,
     isLoading: Boolean,
     isGeneratingImage: Boolean,
     streamingReplyText: String?,
     errorMessage: String?,
+    onSelectMentorMode: (AiMentorMode) -> Unit,
+    onSelectEnglishLevel: (EnglishPracticeLevel) -> Unit,
     onSendMessage: (String) -> Unit,
     onGenerateImage: (String) -> Unit,
     onNewChat: () -> Unit,
@@ -130,19 +148,125 @@ fun AiChatDialog(
     onDismiss: () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
+    val context = LocalContext.current
     var inputText by rememberSaveable { mutableStateOf("") }
     var isImageMode by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var autoSpeakEnabled by rememberSaveable { mutableStateOf(true) }
     var showDeleteCurrentConfirm by remember { mutableStateOf(false) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
+    var voiceNotice by remember { mutableStateOf<String?>(null) }
+    var lastSpokenMessageId by remember { mutableStateOf<String?>(null) }
+    var ttsReady by remember { mutableStateOf(false) }
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     val listState = rememberLazyListState()
 
-    val quickChips = listOf(
-        stringResource(R.string.ai_chip_explain_simply),
-        stringResource(R.string.ai_chip_study_links),
-        stringResource(R.string.ai_chip_create_diagram),
-        stringResource(R.string.ai_chip_quick_quiz)
+    val isEnglishMode = mentorMode == AiMentorMode.SPOKEN_ENGLISH
+
+    // Zero-permission Text-to-Speech engine for Spoken English & reply playback
+    DisposableEffect(context) {
+        var engine: TextToSpeech? = null
+        engine = runCatching {
+            TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    runCatching {
+                        engine?.language = Locale.US
+                        engine?.setSpeechRate(0.96f)
+                        ttsReady = true
+                    }
+                }
+            }
+        }.getOrNull()
+        ttsEngine = engine
+        onDispose {
+            runCatching {
+                engine?.stop()
+                engine?.shutdown()
+            }
+            ttsEngine = null
+            ttsReady = false
+        }
+    }
+
+    fun speakOutLoud(rawText: String) {
+        val engine = ttsEngine ?: return
+        if (!ttsReady) return
+        val clean = rawText
+            .replace(Regex("""https?://\S+"""), "")
+            .replace(Regex("""[*_`#•]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(700)
+        if (clean.isNotBlank()) {
+            runCatching {
+                engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "noor_ai_tts")
+            }
+        }
+    }
+
+    // Auto-speak newest AI reply when in Spoken English mode with Auto-Voice enabled
+    LaunchedEffect(messages.lastOrNull()?.id, isLoading, isEnglishMode, autoSpeakEnabled, ttsReady) {
+        val latest = messages.lastOrNull()
+        if (!isLoading &&
+            isEnglishMode &&
+            autoSpeakEnabled &&
+            ttsReady &&
+            latest != null &&
+            !latest.isFromUser &&
+            latest.id != lastSpokenMessageId
+        ) {
+            lastSpokenMessageId = latest.id
+            speakOutLoud(latest.text)
+        }
+    }
+
+    // Auto-clear voice notice after 3.5 seconds
+    LaunchedEffect(voiceNotice) {
+        if (!voiceNotice.isNullOrBlank()) {
+            delay(3500L)
+            voiceNotice = null
+        }
+    }
+
+    // Zero-permission Android Speech Recognition Intent
+    val voiceUnavailableText = stringResource(R.string.ai_voice_unavailable)
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrBlank()) {
+                if (isEnglishMode && !isImageMode && !isLoading) {
+                    onSendMessage(spoken)
+                } else {
+                    inputText = if (inputText.isBlank()) spoken else "${inputText.trim()} $spoken"
+                }
+            }
+        }
+    }
+
+    val voicePromptText = stringResource(
+        if (isEnglishMode) R.string.ai_voice_prompt_english else R.string.ai_voice_prompt_general
     )
+
+    val quickChips = if (isEnglishMode) {
+        listOf(
+            stringResource(R.string.ai_english_chip_daily),
+            stringResource(R.string.ai_english_chip_interview),
+            stringResource(R.string.ai_english_chip_grammar),
+            stringResource(R.string.ai_english_chip_roleplay)
+        )
+    } else {
+        listOf(
+            stringResource(R.string.ai_chip_explain_simply),
+            stringResource(R.string.ai_chip_study_links),
+            stringResource(R.string.ai_chip_create_diagram),
+            stringResource(R.string.ai_chip_quick_quiz)
+        )
+    }
 
     LaunchedEffect(messages.size, streamingReplyText, isLoading, isGeneratingImage, showHistory) {
         if (!showHistory && (messages.isNotEmpty() || !streamingReplyText.isNullOrBlank())) {
@@ -152,7 +276,10 @@ fun AiChatDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            runCatching { ttsEngine?.stop() }
+            onDismiss()
+        },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -289,6 +416,133 @@ fun AiChatDialog(
 
                 HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
 
+                // Mode Switcher: General Study vs Spoken English + Level Chips & Voice Controls
+                if (!showHistory) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.barSurface)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.buttonSurface)
+                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(14.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AiModeSegmentPill(
+                                label = stringResource(R.string.ai_mode_general),
+                                selected = !isEnglishMode,
+                                onClick = {
+                                    onSelectMentorMode(AiMentorMode.GENERAL)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("ai_mode_general")
+                            )
+                            AiModeSegmentPill(
+                                label = stringResource(R.string.ai_mode_spoken_english),
+                                selected = isEnglishMode,
+                                onClick = {
+                                    isImageMode = false
+                                    onSelectMentorMode(AiMentorMode.SPOKEN_ENGLISH)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("ai_mode_english")
+                            )
+                        }
+
+                        if (isEnglishMode) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                EnglishPracticeLevel.entries.forEach { level ->
+                                    val selected = englishLevel == level
+                                    val label = when (level) {
+                                        EnglishPracticeLevel.BEGINNER -> stringResource(R.string.ai_english_level_beginner)
+                                        EnglishPracticeLevel.INTERMEDIATE -> stringResource(R.string.ai_english_level_intermediate)
+                                        EnglishPracticeLevel.ADVANCED -> stringResource(R.string.ai_english_level_advanced)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (selected) colors.emerald else colors.deepInset)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (selected) colors.emerald else colors.insetBorder,
+                                                shape = RoundedCornerShape(50)
+                                            )
+                                            .clickable { onSelectEnglishLevel(level) }
+                                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                                            .testTag("english_level_${level.name.lowercase(Locale.US)}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) colors.textOnGold else colors.textBody,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                // Auto-Voice Playback Toggle Pill
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (autoSpeakEnabled) colors.goldBadgeFill else colors.deepInset)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (autoSpeakEnabled) colors.goldBadgeBorder else colors.insetBorder,
+                                            shape = RoundedCornerShape(50)
+                                        )
+                                        .clickable {
+                                            autoSpeakEnabled = !autoSpeakEnabled
+                                            if (!autoSpeakEnabled) {
+                                                runCatching { ttsEngine?.stop() }
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("ai_auto_voice_toggle"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (autoSpeakEnabled) {
+                                            Icons.AutoMirrored.Outlined.VolumeUp
+                                        } else {
+                                            Icons.AutoMirrored.Outlined.VolumeOff
+                                        },
+                                        contentDescription = stringResource(R.string.cd_ai_auto_voice),
+                                        tint = if (autoSpeakEnabled) colors.gold else colors.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (autoSpeakEnabled) {
+                                            stringResource(R.string.ai_voice_on)
+                                        } else {
+                                            stringResource(R.string.ai_voice_off)
+                                        },
+                                        color = if (autoSpeakEnabled) colors.goldBright else colors.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
+                }
+
                     if (showHistory) {
                         // Saved Chat Sessions Panel
                         AiChatHistoryPanel(
@@ -320,13 +574,22 @@ fun AiChatDialog(
                         ) {
                             if (messages.isEmpty()) {
                                 item {
+                                    val welcomeText = if (isEnglishMode) {
+                                        stringResource(
+                                            R.string.ai_english_welcome_message,
+                                            englishLevel.label
+                                        )
+                                    } else {
+                                        stringResource(R.string.ai_welcome_message)
+                                    }
                                     AiMessageBubble(
                                         message = AiChatMessage(
                                             id = "welcome",
-                                            text = stringResource(R.string.ai_welcome_message),
+                                            text = welcomeText,
                                             isFromUser = false
                                         ),
                                         allowActions = false,
+                                        onSpeakMessage = { speakOutLoud(welcomeText) },
                                         onViewTimer = onDismiss,
                                         onPreviewImage = {},
                                         onDeleteMessage = {}
@@ -337,6 +600,7 @@ fun AiChatDialog(
                                     AiMessageBubble(
                                         message = msg,
                                         allowActions = !isLoading,
+                                        onSpeakMessage = { speakOutLoud(msg.text) },
                                         onViewTimer = onDismiss,
                                         onPreviewImage = { path -> previewImagePath = path },
                                         onDeleteMessage = { onDeleteMessage(msg.id) }
@@ -354,6 +618,7 @@ fun AiChatDialog(
                                         ),
                                         allowActions = false,
                                         isStreaming = true,
+                                        onSpeakMessage = {},
                                         onViewTimer = onDismiss,
                                         onPreviewImage = {},
                                         onDeleteMessage = {}
@@ -394,6 +659,26 @@ fun AiChatDialog(
                             }
                         }
 
+                        if (!voiceNotice.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.amberSurface)
+                                    .border(1.dp, colors.amberBorder, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    .testTag("ai_voice_notice_banner")
+                            ) {
+                                Text(
+                                    text = voiceNotice.orEmpty(),
+                                    color = colors.amber,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+
                         if (!errorMessage.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
@@ -414,7 +699,7 @@ fun AiChatDialog(
                             }
                         }
 
-                        if (isImageMode) {
+                        if (isImageMode && !isEnglishMode) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -443,7 +728,7 @@ fun AiChatDialog(
                             }
                         }
 
-                        // Quick Study Prompt Chips
+                        // Quick Study / Spoken English Prompt Chips
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -452,51 +737,69 @@ fun AiChatDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             quickChips.forEachIndexed { idx, chipLabel ->
-                                val isDiagramChip = idx == 2
+                                val isHighlightedChip = (!isEnglishMode && idx == 2) || (isEnglishMode && idx == 0)
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(if (isDiagramChip) colors.goldBadgeFill else colors.buttonSurface)
+                                        .background(if (isHighlightedChip) colors.goldBadgeFill else colors.buttonSurface)
                                         .border(
                                             width = 1.dp,
-                                            color = if (isDiagramChip) colors.goldBadgeBorder else colors.buttonBorder,
+                                            color = if (isHighlightedChip) colors.goldBadgeBorder else colors.buttonBorder,
                                             shape = RoundedCornerShape(50)
                                         )
                                         .clickable(enabled = !isLoading) {
                                             val topic = inputText.trim()
                                             inputText = ""
-                                            when (idx) {
-                                                0 -> {
-                                                    val query = if (topic.isNotEmpty()) {
-                                                        "Explain simply with clear bullet points and real-life examples: $topic"
+                                            if (isEnglishMode) {
+                                                val query = when (idx) {
+                                                    0 -> if (topic.isNotEmpty()) {
+                                                        "Let's practice a ${englishLevel.label} English conversation about: $topic"
                                                     } else {
-                                                        "Explain photosynthesis simply with easy bullet points, a quick memory tip, and study links"
+                                                        "Start a friendly ${englishLevel.label} daily English conversation with me and ask me an easy opening question."
                                                     }
-                                                    onSendMessage(query)
+                                                    1 -> "Practice a ${englishLevel.label} spoken English job or college interview with me. Ask one question at a time."
+                                                    2 -> if (topic.isNotEmpty()) {
+                                                        "Fix my English sentence and suggest a more natural way to say it: $topic"
+                                                    } else {
+                                                        "Give me 3 common spoken English grammar mistakes students make and ask me to fix a sample sentence."
+                                                    }
+                                                    else -> "Let's do a ${englishLevel.label} spoken English roleplay at a coffee shop or library. You start!"
                                                 }
-                                                1 -> {
-                                                    val query = if (topic.isNotEmpty()) {
-                                                        "Give me structured study notes and clickable NCERT, Khan Academy, YouTube, and Wikipedia links for: $topic"
-                                                    } else {
-                                                        "Share the best clickable study links and resources (NCERT, Khan Academy, YouTube, Wikipedia) for Science & Maths revision"
+                                                onSendMessage(query)
+                                            } else {
+                                                when (idx) {
+                                                    0 -> {
+                                                        val query = if (topic.isNotEmpty()) {
+                                                            "Explain simply with clear bullet points and real-life examples: $topic"
+                                                        } else {
+                                                            "Explain photosynthesis simply with easy bullet points, a quick memory tip, and study links"
+                                                        }
+                                                        onSendMessage(query)
                                                     }
-                                                    onSendMessage(query)
-                                                }
-                                                2 -> {
-                                                    val prompt = if (topic.isNotEmpty()) {
-                                                        "Clean labeled educational study diagram of $topic, crisp modern textbook illustration"
-                                                    } else {
-                                                        "Clean labeled educational diagram of a plant cell showing nucleus, chloroplast, mitochondria, and vacuole"
+                                                    1 -> {
+                                                        val query = if (topic.isNotEmpty()) {
+                                                            "Give me structured study notes and clickable NCERT, Khan Academy, YouTube, and Wikipedia links for: $topic"
+                                                        } else {
+                                                            "Share the best clickable study links and resources (NCERT, Khan Academy, YouTube, Wikipedia) for Science & Maths revision"
+                                                        }
+                                                        onSendMessage(query)
                                                     }
-                                                    onGenerateImage(prompt)
-                                                }
-                                                else -> {
-                                                    val query = if (topic.isNotEmpty()) {
-                                                        "Give me an energetic 3-question Quick Quiz with clear answers on: $topic"
-                                                    } else {
-                                                        "Give me a fun 3-question Quick Quiz on Physics & Biology concepts with short explanations!"
+                                                    2 -> {
+                                                        val prompt = if (topic.isNotEmpty()) {
+                                                            "Clean labeled educational study diagram of $topic, crisp modern textbook illustration"
+                                                        } else {
+                                                            "Clean labeled educational diagram of a plant cell showing nucleus, chloroplast, mitochondria, and vacuole"
+                                                        }
+                                                        onGenerateImage(prompt)
                                                     }
-                                                    onSendMessage(query)
+                                                    else -> {
+                                                        val query = if (topic.isNotEmpty()) {
+                                                            "Give me an energetic 3-question Quick Quiz with clear answers on: $topic"
+                                                        } else {
+                                                            "Give me a fun 3-question Quick Quiz on Physics & Biology concepts with short explanations!"
+                                                        }
+                                                        onSendMessage(query)
+                                                    }
                                                 }
                                             }
                                         }
@@ -505,7 +808,7 @@ fun AiChatDialog(
                                 ) {
                                     Text(
                                         text = chipLabel,
-                                        color = if (isDiagramChip) colors.goldBright else colors.textBody,
+                                        color = if (isHighlightedChip) colors.goldBright else colors.textBody,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -515,7 +818,7 @@ fun AiChatDialog(
 
                         HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
 
-                        // Input Bar with Image Mode toggle + Send
+                        // Input Bar with Image Mode (General), Voice Mic, Text Field, and Send
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -524,37 +827,77 @@ fun AiChatDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (!isEnglishMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isImageMode) colors.gold else colors.buttonSurface)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isImageMode) colors.goldBright else colors.buttonBorder,
+                                            shape = CircleShape
+                                        )
+                                        .clickable(enabled = !isLoading) {
+                                            isImageMode = !isImageMode
+                                        }
+                                        .testTag("ai_image_mode_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Image,
+                                        contentDescription = stringResource(R.string.cd_ai_image_mode),
+                                        tint = if (isImageMode) colors.textOnGold else colors.gold,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+
+                            // Zero-permission Voice Input Mic Button
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(if (isImageMode) colors.gold else colors.buttonSurface)
+                                    .background(if (isEnglishMode) colors.checkFill else colors.buttonSurface)
                                     .border(
                                         width = 1.dp,
-                                        color = if (isImageMode) colors.goldBright else colors.buttonBorder,
+                                        color = if (isEnglishMode) colors.emerald else colors.buttonBorder,
                                         shape = CircleShape
                                     )
                                     .clickable(enabled = !isLoading) {
-                                        isImageMode = !isImageMode
+                                        runCatching { ttsEngine?.stop() }
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(
+                                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                            )
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, voicePromptText)
+                                        }
+                                        runCatching {
+                                            voiceLauncher.launch(intent)
+                                        }.onFailure {
+                                            voiceNotice = voiceUnavailableText
+                                        }
                                     }
-                                    .testTag("ai_image_mode_button"),
+                                    .testTag("ai_voice_mic_button"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Image,
-                                    contentDescription = stringResource(R.string.cd_ai_image_mode),
-                                    tint = if (isImageMode) colors.textOnGold else colors.gold,
-                                    modifier = Modifier.size(22.dp)
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = stringResource(R.string.cd_ai_voice_input),
+                                    tint = if (isEnglishMode) colors.emerald else colors.textBody,
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
 
                             EmeraldTextField(
                                 value = inputText,
                                 onValueChange = { inputText = it },
-                                placeholder = if (isImageMode) {
-                                    stringResource(R.string.ai_image_placeholder)
-                                } else {
-                                    stringResource(R.string.ai_chat_placeholder)
+                                placeholder = when {
+                                    isEnglishMode -> stringResource(R.string.ai_english_placeholder)
+                                    isImageMode -> stringResource(R.string.ai_image_placeholder)
+                                    else -> stringResource(R.string.ai_chat_placeholder)
                                 },
                                 singleLine = false,
                                 maxLines = 3,
@@ -579,7 +922,7 @@ fun AiChatDialog(
                                     .clickable(enabled = inputText.isNotBlank() && !isLoading) {
                                         val msg = inputText.trim()
                                         inputText = ""
-                                        if (isImageMode) {
+                                        if (isImageMode && !isEnglishMode) {
                                             onGenerateImage(msg)
                                         } else {
                                             onSendMessage(msg)
@@ -598,9 +941,9 @@ fun AiChatDialog(
                                     },
                                     modifier = Modifier.size(20.dp)
                                 )
+                            }
                         }
                     }
-                }
             }
         }
     }
@@ -803,10 +1146,44 @@ private fun AiChatHistoryPanel(
 }
 
 @Composable
+private fun AiModeSegmentPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorStudyThemeTokens.colors
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.cardSurface else Color.Transparent)
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) colors.cardBorder else Color.Transparent,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .defaultMinSize(minHeight = 36.dp)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.gold else colors.textSecondary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun AiMessageBubble(
     message: AiChatMessage,
     allowActions: Boolean,
     isStreaming: Boolean = false,
+    onSpeakMessage: () -> Unit,
     onViewTimer: () -> Unit,
     onPreviewImage: (String) -> Unit,
     onDeleteMessage: () -> Unit
@@ -1066,6 +1443,31 @@ private fun AiMessageBubble(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onSpeakMessage)
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .testTag("ai_listen_${message.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+                            contentDescription = stringResource(R.string.cd_listen_message),
+                            tint = colors.gold,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.ai_action_listen),
+                            color = colors.goldBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))

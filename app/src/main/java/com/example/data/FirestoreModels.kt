@@ -166,3 +166,36 @@ data class DoubtSolutionDoc(
     val videoLabel: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class StudyFolderDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class StudyFileDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val folderName: String = DEFAULT_FOLDER,
+    val title: String = "",
+    val fileType: String = TYPE_LINK,
+    val uriOrUrl: String = "",
+    val localPath: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    companion object {
+        const val DEFAULT_FOLDER = "General Material"
+        const val TYPE_PDF = "PDF"
+        const val TYPE_IMAGE = "IMAGE"
+        const val TYPE_LINK = "LINK"
+        const val TYPE_DOC = "DOC"
+
+        val VALID_TYPES = setOf(TYPE_PDF, TYPE_IMAGE, TYPE_LINK, TYPE_DOC)
+        val DEFAULT_FOLDERS = listOf("Physics Notes", "Formula Sheets", "Revision PDFs")
+    }
+}

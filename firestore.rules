@@ -147,6 +147,22 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidStudyFolder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidStudyFile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.folderName is string && data.folderName.size() >= 1 && data.folderName.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.fileType is string && data.fileType in ['PDF', 'IMAGE', 'LINK', 'DOC'] &&
+             data.uriOrUrl is string && data.uriOrUrl.size() <= 500 &&
+             data.localPath is string && data.localPath.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
     // --- USER PROFILE & PRIVATE SUBCOLLECTIONS ---
     match /users/{userId} {
       // Strictly owner-only PII & settings isolation
@@ -310,6 +326,40 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      // Private Study Folders
+      match /studyFolders/{folderId} {
+        allow get: if isOwner(userId) && isValidId(folderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(folderId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'createdAt']) &&
+                         isValidStudyFolder(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(folderId);
+      }
+
+      // Private Study Files & Links
+      match /studyFiles/{fileId} {
+        allow get: if isOwner(userId) && isValidId(fileId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(fileId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'folderName', 'title', 'fileType', 'uriOrUrl', 'localPath', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'folderName', 'title', 'fileType', 'uriOrUrl', 'localPath', 'createdAt'
+                         ]) &&
+                         isValidStudyFile(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(fileId);
       }
     }
 

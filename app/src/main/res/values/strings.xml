@@ -53,9 +53,11 @@
     <string name="stat_total_days">Total Days</string>
     <string name="last_7_days_title">Last 7 Days</string>
     <string name="daily_consistency_label">Daily Consistency</string>
+    <string name="daily_consistency_tap_hint">Tap any day to toggle</string>
     <string name="cd_toggle_sound">Toggle study bell sound</string>
     <string name="cd_study_bell_button">Tap study bell</string>
     <string name="cd_checked_in">Completed study day</string>
+    <string name="cd_toggle_day_checkin">Toggle study check-in for %1$s %2$s</string>
 
     <!-- Notes & PYQs -->
     <string name="placeholder_search_notes">Search notes &amp; PYQs...</string>
@@ -142,9 +144,26 @@
     <string name="btn_ai_chat">AI Chat</string>
     <string name="timer_ai_greeting">Hello, %1$s</string>
     <string name="timer_ai_hint">Chat, generate diagrams, or set exact timers</string>
-    <string name="ai_chat_title">AI Study Helper</string>
-    <string name="ai_chat_subtitle">Fast study mentor, links, diagrams &amp; timers</string>
-    <string name="ai_welcome_message">Welcome! I am your AI Study Helper. Ask me to explain tough concepts simply, share trusted study links, generate labeled study diagrams, run quick quizzes, or set exact countdown timers. What are we studying today?</string>
+    <string name="ai_chat_title">AI Mentor</string>
+    <string name="ai_chat_subtitle">General study &amp; Spoken English with voice</string>
+    <string name="ai_mode_general">General Study</string>
+    <string name="ai_mode_spoken_english">Spoken English</string>
+    <string name="ai_english_level_beginner">Beginner</string>
+    <string name="ai_english_level_intermediate">Intermediate</string>
+    <string name="ai_english_level_advanced">Advanced</string>
+    <string name="ai_voice_on">Voice On</string>
+    <string name="ai_voice_off">Voice Off</string>
+    <string name="ai_action_listen">Listen</string>
+    <string name="ai_voice_prompt_english">Speak in English to practice…</string>
+    <string name="ai_voice_prompt_general">Speak your study question…</string>
+    <string name="ai_voice_unavailable">Voice input is not installed on this device. You can type your reply below.</string>
+    <string name="ai_english_welcome_message">Welcome to Spoken English Practice (%1$s)! Tap the Mic button to speak or type a sentence below. I will reply naturally, gently fix grammar, and read answers aloud when Voice is On.</string>
+    <string name="ai_english_placeholder">Type or tap Mic to speak in English…</string>
+    <string name="ai_english_chip_daily">Daily Conversation</string>
+    <string name="ai_english_chip_interview">Interview Prep</string>
+    <string name="ai_english_chip_grammar">Fix My Grammar</string>
+    <string name="ai_english_chip_roleplay">Roleplay Chat</string>
+    <string name="ai_welcome_message">Welcome! I am your AI Mentor. Ask me to explain tough concepts simply, share trusted study links, generate labeled study diagrams, run quick quizzes, or set exact countdown timers. What are we studying today?</string>
     <string name="ai_thinking">Thinking fast...</string>
     <string name="ai_streaming_live">Typing live...</string>
     <string name="ai_generating_image">Creating study diagram / image...</string>
@@ -171,6 +190,9 @@
     <string name="cd_ai_delete_chat">Delete current chat</string>
     <string name="cd_ai_history">Chat history</string>
     <string name="cd_ai_image_mode">Toggle AI image generator mode</string>
+    <string name="cd_ai_voice_input">Speak using voice input</string>
+    <string name="cd_ai_auto_voice">Toggle automatic voice playback</string>
+    <string name="cd_listen_message">Read reply aloud</string>
     <string name="cd_ai_generated_image">AI generated image</string>
     <string name="cd_copy_message">Copy reply</string>
     <string name="cd_delete_message">Delete message</string>
@@ -240,15 +262,23 @@
     <string name="cd_delete_goal">Delete daily goal</string>
     <string name="msg_goals_streak_unlocked">All daily goals done! Today\'s Study Streak locked!</string>
 
-    <!-- Home 2x2 Study Blocks & Open Canvas Countdown -->
-    <string name="home_study_blocks_label">STUDY BLOCKS</string>
-    <string name="block_ai_title">AI</string>
-    <string name="block_ai_subtitle">Doubt, PYQ &amp; notes help</string>
+    <!-- Home 5-Block Study Hub & Open Canvas Countdown -->
+    <string name="home_study_blocks_label">STUDY HUB</string>
+    <string name="block_ai_title">AI Mentor</string>
+    <string name="block_ai_badge">General &amp; English</string>
+    <string name="block_ai_subtitle">Doubt help, quizzes &amp; spoken English voice</string>
+    <string name="block_todo_title">To-Do List</string>
+    <string name="block_todo_badge">%1$d tasks</string>
+    <string name="block_todo_subtitle">Horizontal Gregorian &amp; Hijri daily tasks</string>
     <string name="block_calendar_title">Calendar</string>
     <string name="block_notes_title">Notes &amp; PYQs</string>
-    <string name="block_notes_subtitle">Subjects &amp; past papers</string>
+    <string name="block_notes_badge">%1$d items</string>
+    <string name="block_notes_subtitle">Organized notes &amp; past year exam papers</string>
     <string name="block_notes_count_subtitle">%1$d notes • Subjects &amp; PYQs</string>
     <string name="block_goal_streak_title">Goal &amp; Streak</string>
+    <string name="block_folders_title">Study Folders</string>
+    <string name="block_folders_subtitle">Organize PDFs, images, docs &amp; study links</string>
+    <string name="block_folders_badge">%1$d files</string>
     <string name="block_quick_checkin">+1 Check-In</string>
     <string name="block_checked_in_done">✓ Checked In</string>
     <string name="home_live_countdown_label">LIVE COUNTDOWN</string>
@@ -259,6 +289,31 @@
     <string name="pill_guest_mode">Guest</string>
     <string name="pill_cloud_synced">Google</string>
     <string name="cd_back_home">Back to Home</string>
+
+    <!-- Study Folders (5th Block) -->
+    <string name="folders_header_title">Your Study Folders</string>
+    <string name="folders_header_subtitle">%1$d folders • %2$d saved files &amp; links</string>
+    <string name="placeholder_new_folder">New folder (e.g. Organic Chem PDFs)</string>
+    <string name="folders_add_button">Folder</string>
+    <string name="folders_filter_all">All (%1$d)</string>
+    <string name="folders_saving_to_label">Save new items to: %1$s</string>
+    <string name="folders_action_pdf_doc">PDF / Doc</string>
+    <string name="folders_action_image">Add Image</string>
+    <string name="folders_action_link">Add Link</string>
+    <string name="placeholder_search_files">Search files, links, or folders…</string>
+    <string name="folders_empty_title">No study files in this folder yet</string>
+    <string name="folders_empty_subtitle">Upload a PDF or document, add a note image, or save a helpful study link above.</string>
+    <string name="folders_open_error">No app available to open this file or link on this device.</string>
+    <string name="dialog_add_link_title">Save Study Link</string>
+    <string name="placeholder_link_title">Link title (e.g. NCERT Physics Ch. 4)</string>
+    <string name="placeholder_link_url">https://...</string>
+    <string name="placeholder_link_note">Short note (optional)</string>
+    <string name="cd_delete_folder">Delete folder</string>
+    <string name="cd_search_files">Search study files</string>
+    <string name="cd_open_file">Open study file</string>
+    <string name="cd_delete_file">Delete study file</string>
+    <string name="msg_folder_added">Folder created!</string>
+    <string name="msg_file_saved">Saved to Study Folders!</string>
 
     <!-- Connect: Peer-to-Peer Doubt Solving -->
     <string name="connect_ask_doubt">Ask Doubt</string>

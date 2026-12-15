@@ -94,6 +94,7 @@ val activeMainSourcePaths = setOf(
   "com/example/ui/screens/PlannerScreen.kt",
   "com/example/ui/screens/ProfileScreen.kt",
   "com/example/ui/screens/StudyBellScreen.kt",
+  "com/example/ui/screens/StudyFoldersScreen.kt",
   "com/example/ui/screens/TimerScreen.kt",
   "com/example/ui/theme/Color.kt",
   "com/example/ui/theme/Theme.kt",

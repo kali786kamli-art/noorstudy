@@ -248,6 +248,46 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         )
     }
 
+    override fun observeStudyFolders(uid: String): Flow<List<StudyFolderDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/studyFolders"
+        emitAll(
+            userDoc(uid).collection("studyFolders")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StudyFolderDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeStudyFiles(uid: String): Flow<List<StudyFileDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/studyFiles"
+        emitAll(
+            userDoc(uid).collection("studyFiles")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StudyFileDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
     override suspend fun ensureUserInitialized(
         initialName: String?,
         initialEmail: String?
@@ -321,6 +361,17 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "targetDateIso" to iso,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        StudyFileDoc.DEFAULT_FOLDERS.forEachIndexed { idx, folderName ->
+            val folderRef = userDoc(uid).collection("studyFolders").document("default_folder_$idx")
+            batch.set(
+                folderRef,
+                mapOf(
+                    "userId" to uid,
+                    "name" to folderName,
+                    "createdAt" to FieldValue.serverTimestamp()
                 )
             )
         }
@@ -421,6 +472,35 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun toggleStudyCheckInDate(dateKey: String): Result<Boolean> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/checkIns/$dateKey"
+        return try {
+            val uid = requireUserId()
+            require(DATE_KEY_REGEX.matches(dateKey)) { "Invalid date key" }
+            val ref = userDoc(uid).collection("checkIns").document(dateKey)
+            docPath = ref.path
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                ref.delete().await()
+                Result.success(false)
+            } else {
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "dateKey" to dateKey,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                Result.success(true)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
     }
@@ -834,6 +914,106 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         }
     }
 
+    override suspend fun addStudyFolder(rawName: String, existingNames: List<String>): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyFolders"
+        return try {
+            val uid = requireUserId()
+            val cleanName = rawName.trim().take(40)
+            require(cleanName.isNotEmpty()) { "Folder name cannot be empty" }
+            if (existingNames.any { it.equals(cleanName, ignoreCase = true) }) {
+                return Result.success(Unit)
+            }
+            val ref = userDoc(uid).collection("studyFolders").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "name" to cleanName,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteStudyFolder(folderId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyFolders/$folderId"
+        return try {
+            val uid = requireUserId()
+            require(folderId.isNotBlank()) { "Folder ID cannot be blank" }
+            val ref = userDoc(uid).collection("studyFolders").document(folderId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addStudyFile(
+        folderName: String,
+        rawTitle: String,
+        fileType: String,
+        uriOrUrl: String,
+        localPath: String
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyFiles"
+        return try {
+            val uid = requireUserId()
+            val cleanFolder = folderName.trim().take(40).ifEmpty { StudyFileDoc.DEFAULT_FOLDER }
+            val cleanTitle = rawTitle.trim().take(120)
+            require(cleanTitle.isNotEmpty()) { "File title cannot be empty" }
+            val cleanType = fileType.trim().uppercase().takeIf { it in StudyFileDoc.VALID_TYPES }
+                ?: StudyFileDoc.TYPE_DOC
+            val cleanUri = uriOrUrl.trim().take(500)
+            val cleanLocal = localPath.trim().take(300)
+            val ref = userDoc(uid).collection("studyFiles").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "folderName" to cleanFolder,
+                    "title" to cleanTitle,
+                    "fileType" to cleanType,
+                    "uriOrUrl" to cleanUri,
+                    "localPath" to cleanLocal,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteStudyFile(fileId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyFiles/$fileId"
+        return try {
+            val uid = requireUserId()
+            require(fileId.isNotBlank()) { "File ID cannot be blank" }
+            val ref = userDoc(uid).collection("studyFiles").document(fileId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun postDoubt(
         authorName: String,
         authorStreak: Int,
@@ -1020,7 +1200,10 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             val ref = userDoc(uid)
             docPath = ref.path
 
-            val subCollections = listOf("countdowns", "checkIns", "categories", "notes", "todos", "studyGoals")
+            val subCollections = listOf(
+                "countdowns", "checkIns", "categories", "notes",
+                "todos", "studyGoals", "studyFolders", "studyFiles"
+            )
             for (sub in subCollections) {
                 val docs = ref.collection(sub).get().await().documents
                 if (docs.isNotEmpty()) {

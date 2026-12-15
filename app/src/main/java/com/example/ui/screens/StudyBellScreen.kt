@@ -91,6 +91,7 @@ fun StudyBellScreen(
     onAddDailyGoal: (String) -> Unit,
     onToggleDailyGoal: (DailyStudyGoalDoc) -> Unit,
     onDeleteDailyGoal: (String) -> Unit,
+    onToggleCheckInDate: (String) -> Unit,
     onRingStudyBell: () -> Unit,
     onToggleSound: () -> Unit,
     modifier: Modifier = Modifier
@@ -317,7 +318,7 @@ fun StudyBellScreen(
             )
         }
 
-        // Last 7 Days Card
+        // Last 7 Days Card (Interactive Tappable Consistency Boxes)
         EmeraldCard(contentPadding = PaddingValues(18.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -331,9 +332,10 @@ fun StudyBellScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = stringResource(R.string.daily_consistency_label),
-                    color = colors.textSecondary,
-                    fontSize = 12.5.sp
+                    text = stringResource(R.string.daily_consistency_tap_hint),
+                    color = colors.gold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
@@ -344,7 +346,10 @@ fun StudyBellScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 last7Days.forEach { day ->
-                    DayConsistencyColumn(day = day)
+                    DayConsistencyColumn(
+                        day = day,
+                        onToggle = { onToggleCheckInDate(day.dateKey) }
+                    )
                 }
             }
         }
@@ -748,17 +753,35 @@ private fun StatSummaryCard(
 }
 
 @Composable
-private fun DayConsistencyColumn(day: DayConsistencyItem) {
+private fun DayConsistencyColumn(
+    day: DayConsistencyItem,
+    onToggle: () -> Unit
+) {
     val colors = NoorStudyThemeTokens.colors
     val boxShape = RoundedCornerShape(12.dp)
-    val boxBg = if (day.isCompleted) colors.checkFill else colors.deepInset
-    val boxBorder = when {
-        day.isCompleted -> colors.emerald
-        day.isToday -> colors.gold.copy(alpha = 0.65f)
-        else -> colors.insetBorder
-    }
+    val boxBg by animateColorAsState(
+        targetValue = if (day.isCompleted) colors.checkFill else colors.deepInset,
+        animationSpec = tween(220),
+        label = "day_box_bg"
+    )
+    val boxBorder by animateColorAsState(
+        targetValue = when {
+            day.isCompleted -> colors.emerald
+            day.isToday -> colors.gold
+            else -> colors.insetBorder
+        },
+        animationSpec = tween(220),
+        label = "day_box_border"
+    )
+    val toggleCd = stringResource(R.string.cd_toggle_day_checkin, day.dayShortName, day.dayOfMonth)
 
     Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics { contentDescription = toggleCd }
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .testTag("consistency_day_${day.dateKey}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -770,10 +793,10 @@ private fun DayConsistencyColumn(day: DayConsistencyItem) {
         )
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(42.dp)
                 .clip(boxShape)
                 .background(boxBg)
-                .border(if (day.isCompleted) 1.5.dp else 1.dp, boxBorder, boxShape),
+                .border(if (day.isCompleted || day.isToday) 1.5.dp else 1.dp, boxBorder, boxShape),
             contentAlignment = Alignment.Center
         ) {
             if (day.isCompleted) {
@@ -781,14 +804,14 @@ private fun DayConsistencyColumn(day: DayConsistencyItem) {
                     imageVector = Icons.Rounded.Check,
                     contentDescription = stringResource(R.string.cd_checked_in),
                     tint = colors.emerald,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             } else {
                 Text(
                     text = day.dayOfMonth,
-                    color = if (day.isToday) colors.textPrimary else colors.textSecondary,
+                    color = if (day.isToday) colors.goldBright else colors.textSecondary,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium
                 )
             }
         }

@@ -444,3 +444,52 @@ test("Connect community doubts, upvotes, solution media, and extended profile se
   await assertSucceeds(solRef.delete());
   await assertSucceeds(doubtRef.delete());
 });
+
+test("Owner can manage private studyFolders and studyFiles while cross-user and invalid types are denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 2000);
+
+  const folderRef = aliceDb.collection("users").doc(ALICE_UID).collection("studyFolders").doc("folder_1");
+  await assertSucceeds(
+    folderRef.set({
+      userId: ALICE_UID,
+      name: "Physics Notes",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("studyFolders").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("studyFolders").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("studyFolders").get());
+
+  const fileRef = aliceDb.collection("users").doc(ALICE_UID).collection("studyFiles").doc("file_1");
+  await assertSucceeds(
+    fileRef.set({
+      userId: ALICE_UID,
+      folderName: "Physics Notes",
+      title: "NCERT Electrostatics PDF",
+      fileType: "LINK",
+      uriOrUrl: "https://ncert.nic.in/textbook.php",
+      localPath: "",
+      createdAt: now,
+    })
+  );
+  // Invalid fileType rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("studyFiles").doc("file_bad").set({
+      userId: ALICE_UID,
+      folderName: "Physics Notes",
+      title: "Bad File",
+      fileType: "EXE",
+      uriOrUrl: "",
+      localPath: "",
+      createdAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("studyFiles").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("studyFiles").doc("file_1").delete());
+
+  await assertSucceeds(fileRef.delete());
+  await assertSucceeds(folderRef.delete());
+});

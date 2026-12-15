@@ -76,6 +76,17 @@ data class AiAssistantResponse(
     val studyLinks: List<AiStudyLink> = emptyList()
 )
 
+enum class AiMentorMode {
+    GENERAL,
+    SPOKEN_ENGLISH
+}
+
+enum class EnglishPracticeLevel(val label: String, val guidance: String) {
+    BEGINNER("Beginner", "A1-A2: Use very simple, short everyday English sentences. Gently correct basic grammar mistakes and give 1 helpful vocabulary word."),
+    INTERMEDIATE("Intermediate", "B1-B2: Use natural conversational English. Give concise grammar/phrasing upgrades and ask follow-up questions for fluency."),
+    ADVANCED("Advanced", "C1-C2: Use fluent, articulate English with idioms, nuanced phrasing feedback, and interview/presentation-grade follow-up prompts.")
+}
+
 data class AiTurnContext(
     val userName: String,
     val currentMainEventName: String,
@@ -83,7 +94,9 @@ data class AiTurnContext(
     val otherEventNames: List<String>,
     val existingCategories: List<String>,
     val currentStreak: Int,
-    val isBellDoneToday: Boolean
+    val isBellDoneToday: Boolean,
+    val mentorMode: AiMentorMode = AiMentorMode.GENERAL,
+    val englishLevel: EnglishPracticeLevel = EnglishPracticeLevel.INTERMEDIATE
 )
 
 class NoorAiAssistant {
@@ -192,6 +205,11 @@ class NoorAiAssistant {
                  * Khan Academy search: `https://www.khanacademy.org/search?page_search_query=<url+encoded+topic>`
                  * YouTube study search: `https://www.youtube.com/results?search_query=<url+encoded+topic>+explained`
                  * Wikipedia: `https://en.wikipedia.org/wiki/<Topic_Name>`
+            8. SPOKEN ENGLISH COACH MODE (when `AI_MODE=SPOKEN_ENGLISH` in `[CTX]`):
+               - Set `actionType` = "NONE" (unless the user explicitly asks to save a note or generate an image).
+               - Act as a warm, encouraging spoken English coach tailored to `ENGLISH_LEVEL`.
+               - Keep replies conversational and easy to read aloud via voice (2–4 crisp sentences).
+               - If the user makes a grammar or phrasing slip, add a friendly `Quick Tip:` line showing the natural version, then ask 1 engaging speaking follow-up question!
             """.trimIndent()
         )
     }
@@ -304,6 +322,10 @@ class NoorAiAssistant {
             appendLine("OTHER_EVENTS=${context.otherEventNames.joinToString(", ").ifEmpty { "None" }}")
             appendLine("STREAK=${context.currentStreak} days | BELL_TODAY=${context.isBellDoneToday}")
             appendLine("CATEGORIES=${context.existingCategories.joinToString(", ")}")
+            appendLine("AI_MODE=${context.mentorMode.name}")
+            if (context.mentorMode == AiMentorMode.SPOKEN_ENGLISH) {
+                appendLine("ENGLISH_LEVEL=${context.englishLevel.label} (${context.englishLevel.guidance})")
+            }
             appendLine("[/CTX]")
             append(trimmedInput)
         }

@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.ai.AiActionType
 import com.example.ai.AiChatStorage
+import com.example.ai.AiMentorMode
 import com.example.ai.AiTurnContext
+import com.example.ai.EnglishPracticeLevel
 import com.example.ai.NoorAiAssistant
 import com.example.audio.BellSoundPlayer
 import com.example.data.CountdownEventDoc
@@ -17,6 +19,8 @@ import com.example.data.FirestoreRepository
 import com.example.data.NoorStudyDataSource
 import com.example.data.NoteCategoryDoc
 import com.example.data.StudyDoubtDoc
+import com.example.data.StudyFileDoc
+import com.example.data.StudyFolderDoc
 import com.example.data.StudyNoteDoc
 import com.example.data.TodoTaskDoc
 import com.example.data.UserProfileDoc
@@ -102,6 +106,8 @@ data class NoorStudyUiState(
     val dailyStudyGoals: List<DailyStudyGoalDoc> = emptyList(),
     val doubts: List<StudyDoubtDoc> = emptyList(),
     val doubtSolutions: List<DoubtSolutionDoc> = emptyList(),
+    val studyFolders: List<StudyFolderDoc> = emptyList(),
+    val studyFiles: List<StudyFileDoc> = emptyList(),
     val activeFilter: String = "All",
     val searchQuery: String = "",
     val syncError: String? = null
@@ -111,6 +117,8 @@ data class AiChatUiState(
     val activeSessionId: String = UUID.randomUUID().toString(),
     val sessions: List<AiChatSession> = emptyList(),
     val messages: List<AiChatMessage> = emptyList(),
+    val mentorMode: AiMentorMode = AiMentorMode.GENERAL,
+    val englishLevel: EnglishPracticeLevel = EnglishPracticeLevel.INTERMEDIATE,
     val isLoading: Boolean = false,
     val isGeneratingImage: Boolean = false,
     val streamingReplyText: String? = null,
@@ -181,6 +189,14 @@ class NoorStudyViewModel(
             handleStreamError(error)
             emit(emptyList())
         }
+        val studyFoldersFlow = repository.observeStudyFolders(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
+        val studyFilesFlow = repository.observeStudyFiles(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
 
         val corePersistenceFlow = combine(
             profileFlow,
@@ -198,7 +214,7 @@ class NoorStudyViewModel(
             )
         }
 
-        val persistenceFlow = combine(
+        val socialPersistenceFlow = combine(
             corePersistenceFlow,
             todosFlow,
             studyGoalsFlow,
@@ -210,6 +226,17 @@ class NoorStudyViewModel(
                 studyGoals = studyGoals,
                 doubts = doubts,
                 doubtSolutions = solutions
+            )
+        }
+
+        val persistenceFlow = combine(
+            socialPersistenceFlow,
+            studyFoldersFlow,
+            studyFilesFlow
+        ) { snap, folders, files ->
+            snap.copy(
+                studyFolders = folders,
+                studyFiles = files
             )
         }
 
@@ -283,6 +310,8 @@ class NoorStudyViewModel(
                 dailyStudyGoals = snapshot.studyGoals,
                 doubts = snapshot.doubts,
                 doubtSolutions = snapshot.doubtSolutions,
+                studyFolders = snapshot.studyFolders,
+                studyFiles = snapshot.studyFiles,
                 activeFilter = effectiveFilter,
                 searchQuery = controls.query,
                 syncError = controls.syncError
@@ -390,6 +419,20 @@ class NoorStudyViewModel(
                 }
                 .onFailure { error ->
                     syncErrorFlow.value = error.localizedMessage ?: "Failed to save study check-in."
+                }
+        }
+    }
+
+    fun toggleStudyCheckInDate(dateKey: String) {
+        viewModelScope.launch {
+            repository.toggleStudyCheckInDate(dateKey)
+                .onSuccess { added ->
+                    if (added && uiState.value.soundEnabled) {
+                        bellSoundPlayer.playChime()
+                    }
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update check-in day."
                 }
         }
     }
@@ -629,6 +672,57 @@ class NoorStudyViewModel(
             }
     }
 
+    fun addStudyFolder(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val existing = uiState.value.studyFolders.map { it.name }
+            repository.addStudyFolder(name, existing)
+                .onSuccess { emitMessage(R.string.msg_folder_added) }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to add folder."
+                }
+        }
+    }
+
+    fun deleteStudyFolder(folderId: String) {
+        viewModelScope.launch {
+            repository.deleteStudyFolder(folderId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete folder."
+                }
+        }
+    }
+
+    fun addStudyFile(
+        folderName: String,
+        title: String,
+        fileType: String,
+        uriOrUrl: String,
+        localPath: String
+    ) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            val existingFolders = uiState.value.studyFolders.map { it.name }
+            if (folderName.isNotBlank() && existingFolders.none { it.equals(folderName, ignoreCase = true) }) {
+                repository.addStudyFolder(folderName, existingFolders)
+            }
+            repository.addStudyFile(folderName, title, fileType, uriOrUrl, localPath)
+                .onSuccess { emitMessage(R.string.msg_file_saved) }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to save study file."
+                }
+        }
+    }
+
+    fun deleteStudyFile(fileId: String) {
+        viewModelScope.launch {
+            repository.deleteStudyFile(fileId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete file."
+                }
+        }
+    }
+
     fun postDoubt(
         subject: String,
         topic: String,
@@ -735,6 +829,14 @@ class NoorStudyViewModel(
                 messages = emptyList()
             )
         }
+    }
+
+    fun setAiMentorMode(mode: AiMentorMode) {
+        _aiChatState.value = _aiChatState.value.copy(mentorMode = mode, errorMessage = null)
+    }
+
+    fun setEnglishPracticeLevel(level: EnglishPracticeLevel) {
+        _aiChatState.value = _aiChatState.value.copy(englishLevel = level, errorMessage = null)
     }
 
     fun startNewAiChat() {
@@ -880,6 +982,7 @@ class NoorStudyViewModel(
         viewModelScope.launch {
             try {
                 val snapshot = uiState.value
+                val currentAi = _aiChatState.value
                 val turnContext = AiTurnContext(
                     userName = snapshot.userName,
                     currentMainEventName = snapshot.eventName,
@@ -889,7 +992,9 @@ class NoorStudyViewModel(
                         FirestoreRepository.DEFAULT_CATEGORIES
                     },
                     currentStreak = snapshot.streakStats.currentStreak,
-                    isBellDoneToday = snapshot.streakStats.isTappedToday
+                    isBellDoneToday = snapshot.streakStats.isTappedToday,
+                    mentorMode = currentAi.mentorMode,
+                    englishLevel = currentAi.englishLevel
                 )
 
                 val isOfflineCreatorQuery = NoorAiAssistant.detectCreatorReply(prompt) != null
@@ -1212,7 +1317,9 @@ class NoorStudyViewModel(
         val todos: List<TodoTaskDoc> = emptyList(),
         val studyGoals: List<DailyStudyGoalDoc> = emptyList(),
         val doubts: List<StudyDoubtDoc> = emptyList(),
-        val doubtSolutions: List<DoubtSolutionDoc> = emptyList()
+        val doubtSolutions: List<DoubtSolutionDoc> = emptyList(),
+        val studyFolders: List<StudyFolderDoc> = emptyList(),
+        val studyFiles: List<StudyFileDoc> = emptyList()
     )
 
     private data class UiControls(
