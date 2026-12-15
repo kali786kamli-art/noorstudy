@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,7 +64,7 @@ data class CountdownParts(
 }
 
 data class CountdownEventUiItem(
-    val id: Long,
+    val id: String,
     val name: String,
     val targetDateIso: String,
     val formattedTarget: String,
@@ -71,13 +73,15 @@ data class CountdownEventUiItem(
 
 @Composable
 fun TimerScreen(
+    userName: String,
     eventName: String,
     eventDateIso: String,
     countdown: CountdownParts,
     otherEvents: List<CountdownEventUiItem>,
+    onOpenAiChat: () -> Unit,
     onUpdateMainCountdown: (name: String, dateIsoLocal: String) -> Unit,
     onAddEvent: (name: String, dateIsoLocal: String) -> Unit,
-    onDeleteEvent: (Long) -> Unit,
+    onDeleteEvent: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
@@ -85,6 +89,68 @@ fun TimerScreen(
     var showAddEventDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        // Very Top Row of Timer Page: Greeting + Top-Corner AI Chat Button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.timer_ai_greeting, userName),
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(R.string.timer_ai_hint),
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(colors.gold, colors.goldBright)
+                        )
+                    )
+                    .clickable(onClick = onOpenAiChat)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("open_ai_chat_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = colors.textOnGold,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(R.string.btn_ai_chat),
+                    color = colors.textOnGold,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
         // Main Live Countdown Hero Card
         HeroEmeraldCard(contentPadding = PaddingValues(20.dp)) {
             Row(

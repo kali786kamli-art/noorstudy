@@ -1,0 +1,223 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private per-user profile, main countdown settings, and study bell preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1 to 60 characters)."
+        },
+        "studyGoal": {
+          "type": "string",
+          "description": "User study goal text (0 to 120 characters)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional Google account email stored privately for the owner (0 to 120 characters)."
+        },
+        "eventName": {
+          "type": "string",
+          "description": "Main countdown title such as Ramazan Countdown (1 to 80 characters)."
+        },
+        "eventDateIso": {
+          "type": "string",
+          "description": "Main countdown target date/time in local ISO format yyyy-MM-ddTHH:mm:ss."
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Whether the study bell chime sound is enabled."
+        },
+        "defaultsSeeded": {
+          "type": "boolean",
+          "description": "Whether initial default categories and countdowns have been created for this user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on each update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "studyGoal",
+        "eventName",
+        "eventDateIso",
+        "soundEnabled",
+        "defaultsSeeded",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CountdownEvent": {
+      "title": "CountdownEvent",
+      "description": "Additional private countdown event owned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching parent userId."
+        },
+        "name": {
+          "type": "string",
+          "description": "Countdown event name (1 to 80 characters)."
+        },
+        "targetDateIso": {
+          "type": "string",
+          "description": "Target local ISO datetime yyyy-MM-ddTHH:mm:ss."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "targetDateIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyCheckIn": {
+      "title": "StudyCheckIn",
+      "description": "Daily study bell completion record keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching parent userId."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Calendar date string YYYY-MM-DD matching document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "createdAt"
+      ]
+    },
+    "NoteCategory": {
+      "title": "NoteCategory",
+      "description": "Private notepad folder/category owned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching parent userId."
+        },
+        "name": {
+          "type": "string",
+          "description": "Category display name (1 to 40 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "createdAt"
+      ]
+    },
+    "StudyNote": {
+      "title": "StudyNote",
+      "description": "Private study note stored under a user category.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching parent userId."
+        },
+        "category": {
+          "type": "string",
+          "description": "Category name for this note (1 to 40 characters)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional note title (0 to 100 characters)."
+        },
+        "text": {
+          "type": "string",
+          "description": "Note body content (0 to 5000 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "category",
+        "title",
+        "text",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profile, main countdown target, and preferences."
+    },
+    "/users/{userId}/countdowns/{countdownId}": {
+      "schema": {
+        "$ref": "#/entities/CountdownEvent"
+      },
+      "description": "User's private extra countdown events."
+    },
+    "/users/{userId}/checkIns/{dateKey}": {
+      "schema": {
+        "$ref": "#/entities/StudyCheckIn"
+      },
+      "description": "User's private daily study bell check-ins."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": {
+        "$ref": "#/entities/NoteCategory"
+      },
+      "description": "User's private notepad categories."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/StudyNote"
+      },
+      "description": "User's private study notes."
+    }
+  }
+}

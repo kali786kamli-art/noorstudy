@@ -1,21 +1,31 @@
 package com.example.ui
 
-import android.app.Application
+import android.util.Log
 import androidx.annotation.StringRes
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.ai.AiActionType
+import com.example.ai.AiChatStorage
+import com.example.ai.AiTurnContext
+import com.example.ai.NoorAiAssistant
 import com.example.audio.BellSoundPlayer
-import com.example.data.NoorStudyRepository
-import com.example.data.local.CountdownEventEntity
-import com.example.data.local.NoorStudyDatabase
-import com.example.data.local.NoorStudyPreferences
-import com.example.data.local.NoteEntity
-import com.example.data.local.UserPreferencesData
+import com.example.data.CountdownEventDoc
+import com.example.data.FirestoreRepository
+import com.example.data.NoorStudyDataSource
+import com.example.data.NoteCategoryDoc
+import com.example.data.StudyNoteDoc
+import com.example.data.UserProfileDoc
 import com.example.ui.components.formatTargetDateDisplay
+import com.example.ui.screens.AiChatMessage
+import com.example.ui.screens.AiChatSession
 import com.example.ui.screens.CountdownEventUiItem
 import com.example.ui.screens.CountdownParts
 import com.example.ui.screens.DayConsistencyItem
+import com.example.util.IndiaTime
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,14 +33,20 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
+
+private const val TAG = "NoorStudyViewModel"
 
 enum class NoorTab {
     TIMER,
@@ -50,29 +66,52 @@ data class StreakStats(
 data class NoorStudyUiState(
     val activeTab: NoorTab = NoorTab.TIMER,
     val headerDateText: String = "",
-    val eventName: String = UserPreferencesData.DEFAULT_EVENT_NAME,
-    val eventDateIso: String = UserPreferencesData.DEFAULT_EVENT_DATE,
+    val eventName: String = UserProfileDoc.DEFAULT_EVENT_NAME,
+    val eventDateIso: String = UserProfileDoc.DEFAULT_EVENT_DATE,
     val countdown: CountdownParts = CountdownParts(),
     val otherEvents: List<CountdownEventUiItem> = emptyList(),
     val streakStats: StreakStats = StreakStats(),
     val soundEnabled: Boolean = true,
-    val userName: String = UserPreferencesData.DEFAULT_USER_NAME,
+    val userName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
+    val userEmail: String? = null,
     val userGoal: String = "",
-    val categories: List<String> = NoorStudyRepository.DEFAULT_CATEGORIES,
-    val notes: List<NoteEntity> = emptyList(),
+    val isGuest: Boolean = false,
+    val categories: List<NoteCategoryDoc> = emptyList(),
+    val notes: List<StudyNoteDoc> = emptyList(),
     val activeFilter: String = "All",
-    val searchQuery: String = ""
+    val searchQuery: String = "",
+    val syncError: String? = null
 )
 
-class NoorStudyViewModel(application: Application) : AndroidViewModel(application) {
+data class AiChatUiState(
+    val activeSessionId: String = UUID.randomUUID().toString(),
+    val sessions: List<AiChatSession> = emptyList(),
+    val messages: List<AiChatMessage> = emptyList(),
+    val isLoading: Boolean = false,
+    val isGeneratingImage: Boolean = false,
+    val errorMessage: String? = null
+)
 
-    private val repository: NoorStudyRepository
+class NoorStudyViewModel(
+    private val uid: String,
+    private val repository: NoorStudyDataSource,
+    private val aiChatStorage: AiChatStorage,
+    private val initialDisplayName: String?,
+    private val initialEmail: String?,
+    private val isGuest: Boolean = false
+) : ViewModel() {
+
     private val bellSoundPlayer = BellSoundPlayer()
+    private val aiAssistant by lazy { NoorAiAssistant() }
 
     private val activeTabFlow = MutableStateFlow(NoorTab.TIMER)
     private val activeFilterFlow = MutableStateFlow("All")
     private val searchQueryFlow = MutableStateFlow("")
     private val nowMillisFlow = MutableStateFlow(System.currentTimeMillis())
+    private val syncErrorFlow = MutableStateFlow<String?>(null)
+
+    private val _aiChatState = MutableStateFlow(loadInitialAiChatState())
+    val aiChatState: StateFlow<AiChatUiState> = _aiChatState.asStateFlow()
 
     private val _messages = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val messages: SharedFlow<Int> = _messages.asSharedFlow()
@@ -80,63 +119,109 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
     val uiState: StateFlow<NoorStudyUiState>
 
     init {
-        val db = NoorStudyDatabase.getInstance(application)
-        val prefs = NoorStudyPreferences(application)
-        repository = NoorStudyRepository(db.noorStudyDao(), prefs)
-
-        val persistenceFlow = combine(
-            repository.preferencesFlow,
-            repository.eventsFlow,
-            repository.checkInDateKeysFlow,
-            repository.categoriesFlow,
-            repository.notesFlow
-        ) { userPrefs, events, checkIns, categories, notes ->
-            PersistedSnapshot(userPrefs, events, checkIns, categories, notes)
+        val profileFlow = repository.observeProfile(uid).catch { error ->
+            handleStreamError(error)
+            emit(null)
+        }
+        val eventsFlow = repository.observeCountdowns(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
+        val checkInsFlow = repository.observeCheckInKeys(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptySet())
+        }
+        val categoriesFlow = repository.observeCategories(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
+        val notesFlow = repository.observeNotes(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
         }
 
-        uiState = combine(
-            persistenceFlow,
+        val persistenceFlow = combine(
+            profileFlow,
+            eventsFlow,
+            checkInsFlow,
+            categoriesFlow,
+            notesFlow
+        ) { profile, events, checkIns, categories, notes ->
+            PersistedSnapshot(profile, events, checkIns, categories, notes)
+        }
+
+        val uiControlsFlow = combine(
             activeTabFlow,
             activeFilterFlow,
             searchQueryFlow,
-            nowMillisFlow
-        ) { snapshot, tab, filter, query, now ->
-            val effectiveCategories = snapshot.categories
-            val effectiveFilter = if (filter != "All" && filter !in effectiveCategories) "All" else filter
-            val otherEventItems = snapshot.events.map { entity ->
+            nowMillisFlow,
+            syncErrorFlow
+        ) { tab, filter, query, now, syncError ->
+            UiControls(tab, filter, query, now, syncError)
+        }
+
+        uiState = combine(persistenceFlow, uiControlsFlow) { snapshot, controls ->
+            val profile = snapshot.profile
+            val eventName = profile?.eventName?.takeIf { it.isNotBlank() }
+                ?: UserProfileDoc.DEFAULT_EVENT_NAME
+            val eventDateIso = profile?.eventDateIso?.takeIf { it.isNotBlank() }
+                ?: UserProfileDoc.DEFAULT_EVENT_DATE
+            val displayName = profile?.displayName?.takeIf { it.isNotBlank() }
+                ?: initialDisplayName?.takeIf { it.isNotBlank() }
+                ?: UserProfileDoc.DEFAULT_DISPLAY_NAME
+            val email = profile?.email?.takeIf { it.isNotBlank() } ?: initialEmail
+            val goal = profile?.studyGoal.orEmpty()
+            val soundEnabled = profile?.soundEnabled ?: true
+
+            val categoryNames = snapshot.categories.map { it.name }
+            val effectiveFilter =
+                if (controls.filter != "All" && controls.filter !in categoryNames) "All" else controls.filter
+
+            val otherEventItems = snapshot.events.map { doc ->
                 CountdownEventUiItem(
-                    id = entity.id,
-                    name = entity.name,
-                    targetDateIso = entity.targetDateIso,
-                    formattedTarget = formatTargetDateDisplay(entity.targetDateIso),
-                    countdown = computeCountdown(entity.targetDateIso, now)
+                    id = doc.id,
+                    name = doc.name,
+                    targetDateIso = doc.targetDateIso,
+                    formattedTarget = formatTargetDateDisplay(doc.targetDateIso),
+                    countdown = computeCountdown(doc.targetDateIso, controls.now)
                 )
             }
 
             NoorStudyUiState(
-                activeTab = tab,
-                headerDateText = formatHeaderDate(now),
-                eventName = snapshot.userPrefs.eventName,
-                eventDateIso = snapshot.userPrefs.eventDate,
-                countdown = computeCountdown(snapshot.userPrefs.eventDate, now),
+                activeTab = controls.tab,
+                headerDateText = formatHeaderDate(controls.now),
+                eventName = eventName,
+                eventDateIso = eventDateIso,
+                countdown = computeCountdown(eventDateIso, controls.now),
                 otherEvents = otherEventItems,
-                streakStats = computeStreakStats(snapshot.checkIns, now),
-                soundEnabled = snapshot.userPrefs.soundEnabled,
-                userName = snapshot.userPrefs.userName,
-                userGoal = snapshot.userPrefs.userGoal,
-                categories = effectiveCategories,
+                streakStats = computeStreakStats(snapshot.checkIns, controls.now),
+                soundEnabled = soundEnabled,
+                userName = displayName,
+                userEmail = email,
+                userGoal = goal,
+                isGuest = isGuest,
+                categories = snapshot.categories,
                 notes = snapshot.notes,
                 activeFilter = effectiveFilter,
-                searchQuery = query
+                searchQuery = controls.query,
+                syncError = controls.syncError
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = buildInitialState(System.currentTimeMillis())
+            initialValue = buildInitialState(
+                now = System.currentTimeMillis(),
+                initialDisplayName = initialDisplayName,
+                initialEmail = initialEmail,
+                isGuest = isGuest
+            )
         )
 
         viewModelScope.launch {
-            repository.ensureDefaultsSeeded()
+            repository.ensureUserInitialized(initialDisplayName, initialEmail)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to initialize cloud profile."
+                }
         }
 
         viewModelScope.launch {
@@ -145,6 +230,20 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
                 nowMillisFlow.value = System.currentTimeMillis()
             }
         }
+    }
+
+    private fun handleStreamError(error: Throwable) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        Log.e(TAG, "Firestore stream error", firestoreError ?: error)
+        syncErrorFlow.value = (firestoreError ?: error).localizedMessage
+            ?: "Unable to sync your cloud data."
+    }
+
+    fun dismissSyncError() {
+        syncErrorFlow.value = null
     }
 
     fun selectTab(tab: NoorTab) {
@@ -158,8 +257,13 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             repository.updateMainCountdown(eventName, dateIsoLocal)
-            nowMillisFlow.value = System.currentTimeMillis()
-            emitMessage(R.string.msg_countdown_updated)
+                .onSuccess {
+                    nowMillisFlow.value = System.currentTimeMillis()
+                    emitMessage(R.string.msg_countdown_updated)
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update countdown."
+                }
         }
     }
 
@@ -174,54 +278,79 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             repository.addCountdownEvent(name, dateIsoLocal)
-            nowMillisFlow.value = System.currentTimeMillis()
-            emitMessage(R.string.msg_event_added)
+                .onSuccess {
+                    nowMillisFlow.value = System.currentTimeMillis()
+                    emitMessage(R.string.msg_event_added)
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to add countdown."
+                }
         }
     }
 
-    fun deleteCountdownEvent(eventId: Long) {
+    fun deleteCountdownEvent(eventId: String) {
         viewModelScope.launch {
             repository.deleteCountdownEvent(eventId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete countdown."
+                }
         }
     }
 
     fun ringStudyBell() {
         viewModelScope.launch {
             val todayKey = formatDateKey(System.currentTimeMillis())
-            val shouldPlaySound = repository.ringStudyBell(todayKey)
-            if (shouldPlaySound) {
-                bellSoundPlayer.playChime()
-            }
+            repository.recordStudyCheckIn(todayKey)
+                .onSuccess { newlyRecorded ->
+                    if (newlyRecorded && uiState.value.soundEnabled) {
+                        bellSoundPlayer.playChime()
+                    }
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to save study check-in."
+                }
         }
     }
 
     fun toggleSound() {
-        viewModelScope.launch {
-            repository.toggleSoundEnabled()
-        }
+        setSoundEnabled(!uiState.value.soundEnabled)
     }
 
     fun setSoundEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setSoundEnabled(enabled)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update sound setting."
+                }
         }
     }
 
     fun saveProfile(name: String, goal: String) {
         viewModelScope.launch {
             repository.saveProfile(name, goal)
-            emitMessage(R.string.msg_profile_saved)
+                .onSuccess {
+                    emitMessage(R.string.msg_profile_saved)
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to save profile."
+                }
         }
     }
 
     fun resetAllData() {
         viewModelScope.launch {
-            repository.resetAllData()
-            activeFilterFlow.value = "All"
-            searchQueryFlow.value = ""
-            activeTabFlow.value = NoorTab.TIMER
-            nowMillisFlow.value = System.currentTimeMillis()
-            emitMessage(R.string.msg_data_reset)
+            repository.resetUserData()
+                .onSuccess {
+                    activeFilterFlow.value = "All"
+                    searchQueryFlow.value = ""
+                    activeTabFlow.value = NoorTab.TIMER
+                    deleteAllAiChats()
+                    nowMillisFlow.value = System.currentTimeMillis()
+                    emitMessage(R.string.msg_data_reset)
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to reset data."
+                }
         }
     }
 
@@ -235,29 +364,476 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun addCategory(name: String) {
         viewModelScope.launch {
-            repository.addCategory(name)
+            val existingNames = uiState.value.categories.map { it.name }
+            repository.addCategory(name, existingNames)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to add category."
+                }
         }
     }
 
-    fun deleteCategory(name: String) {
+    fun deleteCategory(category: NoteCategoryDoc) {
         viewModelScope.launch {
-            if (activeFilterFlow.value == name) {
+            if (activeFilterFlow.value == category.name) {
                 activeFilterFlow.value = "All"
             }
-            repository.deleteCategory(name)
+            repository.deleteCategory(category.id)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete category."
+                }
         }
     }
 
-    fun saveNote(existingId: Long?, category: String, title: String, text: String) {
+    fun saveNote(existingId: String?, category: String, title: String, text: String) {
         viewModelScope.launch {
             repository.saveNote(existingId, category, title, text)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to save note."
+                }
         }
     }
 
-    fun deleteNote(noteId: Long) {
+    fun deleteNote(noteId: String) {
         viewModelScope.launch {
             repository.deleteNote(noteId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete note."
+                }
         }
+    }
+
+    private fun loadInitialAiChatState(): AiChatUiState {
+        val saved = aiChatStorage.loadSessions()
+        val latest = saved.firstOrNull()
+        return if (latest != null) {
+            AiChatUiState(
+                activeSessionId = latest.id,
+                sessions = saved,
+                messages = latest.messages
+            )
+        } else {
+            AiChatUiState(
+                activeSessionId = UUID.randomUUID().toString(),
+                sessions = emptyList(),
+                messages = emptyList()
+            )
+        }
+    }
+
+    fun startNewAiChat() {
+        if (_aiChatState.value.isLoading) return
+        aiAssistant.clearHistory()
+        _aiChatState.value = _aiChatState.value.copy(
+            activeSessionId = UUID.randomUUID().toString(),
+            messages = emptyList(),
+            errorMessage = null
+        )
+    }
+
+    fun selectAiChatSession(sessionId: String) {
+        if (_aiChatState.value.isLoading) return
+        val target = _aiChatState.value.sessions.firstOrNull { it.id == sessionId } ?: return
+        aiAssistant.restoreHistory(target.messages.map { it.isFromUser to it.text })
+        _aiChatState.value = _aiChatState.value.copy(
+            activeSessionId = target.id,
+            messages = target.messages,
+            errorMessage = null
+        )
+    }
+
+    fun deleteAiChatSession(sessionId: String) {
+        if (_aiChatState.value.isLoading) return
+        val current = _aiChatState.value
+        val deletedSession = current.sessions.firstOrNull { it.id == sessionId }
+        if (deletedSession != null) {
+            aiChatStorage.deleteImageFiles(deletedSession.messages.map { it.imagePath })
+        }
+        val remaining = current.sessions.filterNot { it.id == sessionId }
+        aiChatStorage.saveSessions(remaining)
+
+        if (current.activeSessionId == sessionId) {
+            val next = remaining.firstOrNull()
+            if (next != null) {
+                aiAssistant.restoreHistory(next.messages.map { it.isFromUser to it.text })
+                _aiChatState.value = current.copy(
+                    activeSessionId = next.id,
+                    sessions = remaining,
+                    messages = next.messages,
+                    errorMessage = null
+                )
+            } else {
+                aiAssistant.clearHistory()
+                _aiChatState.value = current.copy(
+                    activeSessionId = UUID.randomUUID().toString(),
+                    sessions = emptyList(),
+                    messages = emptyList(),
+                    errorMessage = null
+                )
+            }
+        } else {
+            _aiChatState.value = current.copy(sessions = remaining)
+        }
+    }
+
+    fun deleteAllAiChats() {
+        if (_aiChatState.value.isLoading) return
+        aiAssistant.clearHistory()
+        aiChatStorage.clearAll()
+        _aiChatState.value = AiChatUiState(
+            activeSessionId = UUID.randomUUID().toString(),
+            sessions = emptyList(),
+            messages = emptyList()
+        )
+    }
+
+    fun deleteAiMessage(messageId: String) {
+        if (_aiChatState.value.isLoading) return
+        val current = _aiChatState.value
+        val removed = current.messages.firstOrNull { it.id == messageId }
+        if (removed?.imagePath != null) {
+            aiChatStorage.deleteImageFiles(listOf(removed.imagePath))
+        }
+        val updatedMessages = current.messages.filterNot { it.id == messageId }
+        aiAssistant.restoreHistory(updatedMessages.map { it.isFromUser to it.text })
+        persistActiveSessionMessages(updatedMessages)
+    }
+
+    private fun persistActiveSessionMessages(
+        updatedMessages: List<AiChatMessage>,
+        isLoading: Boolean = _aiChatState.value.isLoading,
+        isGeneratingImage: Boolean = _aiChatState.value.isGeneratingImage,
+        errorMessage: String? = _aiChatState.value.errorMessage
+    ) {
+        val current = _aiChatState.value
+        val sessionId = current.activeSessionId
+        val updatedSessions = if (updatedMessages.isEmpty()) {
+            current.sessions.filterNot { it.id == sessionId }
+        } else {
+            val title = updatedMessages
+                .firstOrNull { it.isFromUser }
+                ?.text
+                ?.trim()
+                ?.replace("\n", " ")
+                ?.take(42)
+                ?.ifEmpty { "Chat" }
+                ?: "Chat"
+            val updatedSession = AiChatSession(
+                id = sessionId,
+                title = title,
+                messages = updatedMessages,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            listOf(updatedSession) + current.sessions.filterNot { it.id == sessionId }
+        }
+        aiChatStorage.saveSessions(updatedSessions)
+        _aiChatState.value = current.copy(
+            sessions = updatedSessions,
+            messages = updatedMessages,
+            isLoading = isLoading,
+            isGeneratingImage = isGeneratingImage,
+            errorMessage = errorMessage
+        )
+    }
+
+    fun sendAiMessage(rawPrompt: String) {
+        val prompt = rawPrompt.trim()
+        if (prompt.isEmpty() || _aiChatState.value.isLoading) return
+
+        // Ensure Gemini history stays synced with the active session on first message after restart
+        if (_aiChatState.value.messages.isNotEmpty()) {
+            aiAssistant.restoreHistory(_aiChatState.value.messages.map { it.isFromUser to it.text })
+        }
+
+        val userBubble = AiChatMessage(
+            id = UUID.randomUUID().toString(),
+            text = prompt,
+            isFromUser = true
+        )
+        val withUser = _aiChatState.value.messages + userBubble
+        persistActiveSessionMessages(
+            updatedMessages = withUser,
+            isLoading = true,
+            isGeneratingImage = false,
+            errorMessage = null
+        )
+
+        viewModelScope.launch {
+            try {
+                val snapshot = uiState.value
+                val turnContext = AiTurnContext(
+                    userName = snapshot.userName,
+                    currentMainEventName = snapshot.eventName,
+                    currentMainEventIso = snapshot.eventDateIso,
+                    otherEventNames = snapshot.otherEvents.map { it.name },
+                    existingCategories = snapshot.categories.map { it.name }.ifEmpty {
+                        FirestoreRepository.DEFAULT_CATEGORIES
+                    },
+                    currentStreak = snapshot.streakStats.currentStreak,
+                    isBellDoneToday = snapshot.streakStats.isTappedToday
+                )
+
+                val response = aiAssistant.sendMessage(prompt, turnContext)
+                var actionBadge: String? = null
+                var exactCountdownText: String? = null
+                var hasTimerAction = false
+                var generatedImagePath: String? = null
+                var actionError: String? = null
+
+                when (response.actionType) {
+                    AiActionType.SET_MAIN_TIMER -> {
+                        val resolvedIso = resolveTargetIso(response.durationSeconds, response.targetDateIso)
+                        if (resolvedIso != null) {
+                            val title = response.timerName?.takeIf { it.isNotBlank() } ?: snapshot.eventName
+                            val writeResult = repository.updateMainCountdown(title, resolvedIso)
+                            if (writeResult.isSuccess) {
+                                val now = System.currentTimeMillis()
+                                nowMillisFlow.value = now
+                                val live = computeCountdown(resolvedIso, now)
+                                actionBadge = "Main Timer ON: $title"
+                                exactCountdownText = formatExactCountdownLine(live, resolvedIso)
+                                hasTimerAction = true
+                            } else {
+                                actionError = writeResult.exceptionOrNull()?.localizedMessage
+                                    ?: "Could not save main timer."
+                            }
+                        }
+                    }
+
+                    AiActionType.ADD_EVENT_TIMER -> {
+                        val resolvedIso = resolveTargetIso(response.durationSeconds, response.targetDateIso)
+                        if (resolvedIso != null) {
+                            val title = response.timerName?.takeIf { it.isNotBlank() } ?: "AI Event"
+                            val writeResult = repository.addCountdownEvent(title, resolvedIso)
+                            if (writeResult.isSuccess) {
+                                val now = System.currentTimeMillis()
+                                nowMillisFlow.value = now
+                                val live = computeCountdown(resolvedIso, now)
+                                actionBadge = "Live Event ON: $title"
+                                exactCountdownText = formatExactCountdownLine(live, resolvedIso)
+                                hasTimerAction = true
+                            } else {
+                                actionError = writeResult.exceptionOrNull()?.localizedMessage
+                                    ?: "Could not add countdown event."
+                            }
+                        }
+                    }
+
+                    AiActionType.DELETE_EVENT_TIMER -> {
+                        val targetName = response.timerName?.trim().orEmpty()
+                        val matched = if (targetName.isNotEmpty()) {
+                            snapshot.otherEvents.firstOrNull {
+                                it.name.equals(targetName, ignoreCase = true)
+                            } ?: snapshot.otherEvents.firstOrNull {
+                                it.name.contains(targetName, ignoreCase = true) ||
+                                    targetName.contains(it.name, ignoreCase = true)
+                            }
+                        } else {
+                            null
+                        }
+                        if (matched != null) {
+                            val deleteResult = repository.deleteCountdownEvent(matched.id)
+                            if (deleteResult.isSuccess) {
+                                actionBadge = "Deleted event: ${matched.name}"
+                            } else {
+                                actionError = deleteResult.exceptionOrNull()?.localizedMessage
+                                    ?: "Could not delete countdown event."
+                            }
+                        }
+                    }
+
+                    AiActionType.CHECK_IN_STUDY_BELL -> {
+                        val todayKey = formatDateKey(System.currentTimeMillis())
+                        val checkInResult = repository.recordStudyCheckIn(todayKey)
+                        if (checkInResult.isSuccess) {
+                            val newlyRecorded = checkInResult.getOrDefault(false)
+                            if (newlyRecorded && snapshot.soundEnabled) {
+                                bellSoundPlayer.playChime()
+                            }
+                            actionBadge = if (newlyRecorded) {
+                                "Study Bell completed for today!"
+                            } else {
+                                "Today's Study Bell was already completed"
+                            }
+                        } else {
+                            actionError = checkInResult.exceptionOrNull()?.localizedMessage
+                                ?: "Could not record Study Bell."
+                        }
+                    }
+
+                    AiActionType.ADD_NOTE -> {
+                        val cat = response.noteCategory?.takeIf { it.isNotBlank() } ?: "General"
+                        val title = response.noteTitle.orEmpty()
+                        val text = response.noteText.orEmpty()
+                        if (title.isNotBlank() || text.isNotBlank()) {
+                            val existingNames = snapshot.categories.map { it.name }
+                            if (existingNames.none { it.equals(cat, ignoreCase = true) }) {
+                                repository.addCategory(cat, existingNames)
+                            }
+                            val writeResult = repository.saveNote(null, cat, title, text)
+                            if (writeResult.isSuccess) {
+                                actionBadge = "Note saved in $cat"
+                            } else {
+                                actionError = writeResult.exceptionOrNull()?.localizedMessage
+                                    ?: "Could not save study note."
+                            }
+                        }
+                    }
+
+                    AiActionType.GENERATE_IMAGE -> {
+                        val visualPrompt = response.imagePrompt?.takeIf { it.isNotBlank() }
+                        if (visualPrompt != null) {
+                            _aiChatState.value = _aiChatState.value.copy(isGeneratingImage = true)
+                            try {
+                                val bitmap = aiAssistant.generateImage(visualPrompt)
+                                generatedImagePath = aiChatStorage.saveImageBitmap(bitmap)
+                                if (generatedImagePath != null) {
+                                    actionBadge = "Image generated"
+                                } else {
+                                    actionError = "Image was generated but could not be saved locally."
+                                }
+                            } catch (e: TimeoutCancellationException) {
+                                Log.e(TAG, "AI image generation timed out", e)
+                                actionError = "Image generation timed out (60s). Please try again."
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e(TAG, "AI image generation failed", e)
+                                actionError = e.localizedMessage
+                                    ?: "Image generation failed. Please try again."
+                            }
+                        }
+                    }
+
+                    AiActionType.NONE -> Unit
+                }
+
+                val aiBubble = AiChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    text = response.reply,
+                    isFromUser = false,
+                    actionBadge = actionBadge,
+                    exactCountdownText = exactCountdownText,
+                    hasTimerAction = hasTimerAction,
+                    imagePath = generatedImagePath
+                )
+                persistActiveSessionMessages(
+                    updatedMessages = _aiChatState.value.messages + aiBubble,
+                    isLoading = false,
+                    isGeneratingImage = false,
+                    errorMessage = actionError
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI chat timed out", e)
+                _aiChatState.value = _aiChatState.value.copy(
+                    isLoading = false,
+                    isGeneratingImage = false,
+                    errorMessage = "AI response timed out. Please try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI chat failed", e)
+                _aiChatState.value = _aiChatState.value.copy(
+                    isLoading = false,
+                    isGeneratingImage = false,
+                    errorMessage = e.localizedMessage ?: "AI request failed. Please try again."
+                )
+            }
+        }
+    }
+
+    fun generateAiImage(rawPrompt: String) {
+        val prompt = rawPrompt.trim()
+        if (prompt.isEmpty() || _aiChatState.value.isLoading) return
+
+        val userBubble = AiChatMessage(
+            id = UUID.randomUUID().toString(),
+            text = prompt,
+            isFromUser = true
+        )
+        val withUser = _aiChatState.value.messages + userBubble
+        persistActiveSessionMessages(
+            updatedMessages = withUser,
+            isLoading = true,
+            isGeneratingImage = true,
+            errorMessage = null
+        )
+
+        viewModelScope.launch {
+            try {
+                val bitmap = aiAssistant.generateImage(prompt)
+                val savedPath = aiChatStorage.saveImageBitmap(bitmap)
+                if (savedPath == null) {
+                    _aiChatState.value = _aiChatState.value.copy(
+                        isLoading = false,
+                        isGeneratingImage = false,
+                        errorMessage = "Generated image could not be saved locally."
+                    )
+                    return@launch
+                }
+                val aiBubble = AiChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    text = "Here is your generated image!",
+                    isFromUser = false,
+                    actionBadge = "Image generated",
+                    imagePath = savedPath
+                )
+                persistActiveSessionMessages(
+                    updatedMessages = _aiChatState.value.messages + aiBubble,
+                    isLoading = false,
+                    isGeneratingImage = false,
+                    errorMessage = null
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Direct AI image generation timed out", e)
+                _aiChatState.value = _aiChatState.value.copy(
+                    isLoading = false,
+                    isGeneratingImage = false,
+                    errorMessage = "Image generation timed out (60s). Please try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Direct AI image generation failed", e)
+                _aiChatState.value = _aiChatState.value.copy(
+                    isLoading = false,
+                    isGeneratingImage = false,
+                    errorMessage = e.localizedMessage ?: "Image generation failed. Please try again."
+                )
+            }
+        }
+    }
+
+    private fun resolveTargetIso(durationSeconds: Long?, targetDateIso: String?): String? {
+        val normalizedTarget = IndiaTime.normalizeIso(targetDateIso)
+        if (normalizedTarget != null) {
+            return normalizedTarget
+        }
+        if (durationSeconds != null && durationSeconds > 0L) {
+            val targetMillis = System.currentTimeMillis() + (durationSeconds * 1000L)
+            return IndiaTime.formatIso(targetMillis)
+        }
+        return null
+    }
+
+    private fun formatExactCountdownLine(parts: CountdownParts, targetIso: String): String {
+        val targetDisplay = formatTargetDateDisplay(targetIso)
+        if (parts.isEnded) return "Target: $targetDisplay (Ended)"
+        val d = parts.days.trimStart('0').ifEmpty { "0" }
+        return "${d}d ${parts.hours}h ${parts.mins}m ${parts.secs}s left • $targetDisplay"
+    }
+
+    private fun formatDurationCompact(totalSeconds: Long): String {
+        val days = totalSeconds / 86_400L
+        val hours = (totalSeconds % 86_400L) / 3_600L
+        val mins = (totalSeconds % 3_600L) / 60L
+        val secs = totalSeconds % 60L
+        return buildList {
+            if (days > 0) add("${days}d")
+            if (hours > 0) add("${hours}h")
+            if (mins > 0) add("${mins}m")
+            if (secs > 0 || isEmpty()) add("${secs}s")
+        }.joinToString(" ")
     }
 
     private fun emitMessage(@StringRes resId: Int) {
@@ -265,43 +841,59 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private data class PersistedSnapshot(
-        val userPrefs: UserPreferencesData,
-        val events: List<CountdownEventEntity>,
+        val profile: UserProfileDoc?,
+        val events: List<CountdownEventDoc>,
         val checkIns: Set<String>,
-        val categories: List<String>,
-        val notes: List<NoteEntity>
+        val categories: List<NoteCategoryDoc>,
+        val notes: List<StudyNoteDoc>
+    )
+
+    private data class UiControls(
+        val tab: NoorTab,
+        val filter: String,
+        val query: String,
+        val now: Long,
+        val syncError: String?
     )
 
     companion object {
-        private fun buildInitialState(now: Long): NoorStudyUiState {
+        private fun buildInitialState(
+            now: Long,
+            initialDisplayName: String?,
+            initialEmail: String?,
+            isGuest: Boolean
+        ): NoorStudyUiState {
             return NoorStudyUiState(
                 headerDateText = formatHeaderDate(now),
-                countdown = computeCountdown(UserPreferencesData.DEFAULT_EVENT_DATE, now),
-                streakStats = computeStreakStats(emptySet(), now)
+                countdown = computeCountdown(UserProfileDoc.DEFAULT_EVENT_DATE, now),
+                streakStats = computeStreakStats(emptySet(), now),
+                userName = initialDisplayName?.takeIf { it.isNotBlank() }
+                    ?: UserProfileDoc.DEFAULT_DISPLAY_NAME,
+                userEmail = initialEmail,
+                isGuest = isGuest
             )
         }
 
         internal fun formatHeaderDate(epochMillis: Long): String {
-            val cal = Calendar.getInstance().apply { timeInMillis = epochMillis }
+            val cal = IndiaTime.nowCalendar(epochMillis)
             val sdf = SimpleDateFormat("EEEE, d MMM yyyy", Locale.US)
-            sdf.timeZone = TimeZone.getDefault()
+            sdf.timeZone = IndiaTime.TIME_ZONE
             return sdf.format(cal.time)
         }
 
         internal fun formatDateKey(epochMillis: Long): String {
-            val cal = Calendar.getInstance().apply { timeInMillis = epochMillis }
+            val cal = IndiaTime.nowCalendar(epochMillis)
             return formatCalendarKey(cal)
         }
 
         private fun formatCalendarKey(cal: Calendar): String {
             val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            sdf.timeZone = cal.timeZone
+            sdf.timeZone = IndiaTime.TIME_ZONE
             return sdf.format(cal.time)
         }
 
         internal fun computeStreakStats(checkInKeys: Set<String>, nowMillis: Long): StreakStats {
-            val todayCal = Calendar.getInstance().apply {
-                timeInMillis = nowMillis
+            val todayCal = IndiaTime.nowCalendar(nowMillis).apply {
                 set(Calendar.HOUR_OF_DAY, 12)
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
@@ -330,8 +922,12 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
                 prevDay = day
             }
 
-            val shortDayFormat = SimpleDateFormat("EEE", Locale.US)
-            val dayOfMonthFormat = SimpleDateFormat("d", Locale.US)
+            val shortDayFormat = SimpleDateFormat("EEE", Locale.US).apply {
+                timeZone = IndiaTime.TIME_ZONE
+            }
+            val dayOfMonthFormat = SimpleDateFormat("d", Locale.US).apply {
+                timeZone = IndiaTime.TIME_ZONE
+            }
             val last7 = (-6..0).map { offset ->
                 val dayCal = (todayCal.clone() as Calendar).apply {
                     add(Calendar.DAY_OF_YEAR, offset)
@@ -367,7 +963,8 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         internal fun computeCountdown(targetIsoLocal: String, nowMillis: Long): CountdownParts {
-            val targetMillis = parseIsoLocalMillis(targetIsoLocal) ?: return CountdownParts(isEnded = true)
+            val targetMillis = IndiaTime.parseIsoMillis(targetIsoLocal)
+                ?: return CountdownParts(isEnded = true)
             val diff = targetMillis - nowMillis
             if (diff <= 0L) return CountdownParts(isEnded = true)
 
@@ -384,19 +981,6 @@ class NoorStudyViewModel(application: Application) : AndroidViewModel(applicatio
                 secs = secs.toString().padStart(2, '0'),
                 isEnded = false
             )
-        }
-
-        private fun parseIsoLocalMillis(isoLocal: String): Long? {
-            val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm")
-            for (pattern in patterns) {
-                runCatching {
-                    val sdf = SimpleDateFormat(pattern, Locale.US)
-                    sdf.isLenient = false
-                    sdf.timeZone = TimeZone.getDefault()
-                    sdf.parse(isoLocal)?.time
-                }.getOrNull()?.let { return it }
-            }
-            return null
         }
     }
 }

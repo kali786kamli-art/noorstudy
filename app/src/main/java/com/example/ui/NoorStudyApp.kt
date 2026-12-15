@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,8 +37,10 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -46,7 +49,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,41 +63,58 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.NoteCategoryDoc
+import com.example.ui.screens.AiChatDialog
 import com.example.ui.screens.NotepadScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StudyBellScreen
 import com.example.ui.screens.TimerScreen
 import com.example.ui.theme.NoorStudyThemeTokens
 import kotlinx.coroutines.flow.SharedFlow
+import java.util.Locale
 
 @Composable
 fun NoorStudyApp(
     uiState: NoorStudyUiState,
+    aiChatState: AiChatUiState,
     messages: SharedFlow<Int>,
     onSelectTab: (NoorTab) -> Unit,
     onUpdateMainCountdown: (name: String, dateIsoLocal: String) -> Unit,
     onAddCountdownEvent: (name: String, dateIsoLocal: String) -> Unit,
-    onDeleteCountdownEvent: (Long) -> Unit,
+    onDeleteCountdownEvent: (String) -> Unit,
     onRingStudyBell: () -> Unit,
     onToggleSound: () -> Unit,
     onSetSoundEnabled: (Boolean) -> Unit,
     onSaveProfile: (name: String, goal: String) -> Unit,
+    onSignInClick: () -> Unit,
+    onSignOut: () -> Unit,
     onResetAllData: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectFilter: (String) -> Unit,
     onAddCategory: (String) -> Unit,
-    onDeleteCategory: (String) -> Unit,
-    onSaveNote: (existingId: Long?, category: String, title: String, text: String) -> Unit,
-    onDeleteNote: (Long) -> Unit
+    onDeleteCategory: (NoteCategoryDoc) -> Unit,
+    onSaveNote: (existingId: String?, category: String, title: String, text: String) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    onSendAiMessage: (String) -> Unit,
+    onGenerateAiImage: (String) -> Unit,
+    onNewAiChat: () -> Unit,
+    onSelectAiSession: (String) -> Unit,
+    onDeleteAiSession: (String) -> Unit,
+    onDeleteAllAiChats: () -> Unit,
+    onDeleteAiMessage: (String) -> Unit,
+    onDismissSyncError: () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAiChat by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(messages) {
         messages.collect { resId ->
@@ -102,8 +126,12 @@ fun NoorStudyApp(
         }
     }
 
-    BackHandler(enabled = uiState.activeTab != NoorTab.TIMER) {
-        onSelectTab(NoorTab.TIMER)
+    BackHandler(enabled = showAiChat || uiState.activeTab != NoorTab.TIMER) {
+        if (showAiChat) {
+            showAiChat = false
+        } else {
+            onSelectTab(NoorTab.TIMER)
+        }
     }
 
     Scaffold(
@@ -119,8 +147,11 @@ fun NoorStudyApp(
         topBar = {
             NoorStudyHeader(
                 dateText = uiState.headerDateText,
+                userName = uiState.userName,
                 currentStreak = uiState.streakStats.currentStreak,
-                onClickStreakBadge = { onSelectTab(NoorTab.BELL) }
+                isProfileActive = uiState.activeTab == NoorTab.PROFILE,
+                onClickStreakBadge = { onSelectTab(NoorTab.BELL) },
+                onClickProfile = { onSelectTab(NoorTab.PROFILE) }
             )
         },
         bottomBar = {
@@ -154,6 +185,39 @@ fun NoorStudyApp(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
+                if (!uiState.syncError.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.danger.copy(alpha = 0.14f))
+                            .border(1.dp, colors.danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 6.dp)
+                            .testTag("sync_error_banner"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.msg_firestore_sync_error, uiState.syncError),
+                            color = colors.danger,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismissSyncError,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_close),
+                                tint = colors.danger,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
                 AnimatedContent(
                     targetState = uiState.activeTab,
                     transitionSpec = {
@@ -165,10 +229,12 @@ fun NoorStudyApp(
                 ) { tab ->
                     when (tab) {
                         NoorTab.TIMER -> TimerScreen(
+                            userName = uiState.userName,
                             eventName = uiState.eventName,
                             eventDateIso = uiState.eventDateIso,
                             countdown = uiState.countdown,
                             otherEvents = uiState.otherEvents,
+                            onOpenAiChat = { showAiChat = true },
                             onUpdateMainCountdown = onUpdateMainCountdown,
                             onAddEvent = onAddCountdownEvent,
                             onDeleteEvent = onDeleteCountdownEvent
@@ -200,10 +266,14 @@ fun NoorStudyApp(
 
                         NoorTab.PROFILE -> ProfileScreen(
                             userName = uiState.userName,
+                            userEmail = uiState.userEmail,
                             userGoal = uiState.userGoal,
+                            isGuest = uiState.isGuest,
                             soundEnabled = uiState.soundEnabled,
                             onSaveProfile = onSaveProfile,
                             onSetSoundEnabled = onSetSoundEnabled,
+                            onSignInClick = onSignInClick,
+                            onSignOut = onSignOut,
                             onResetAllData = onResetAllData
                         )
                     }
@@ -212,15 +282,41 @@ fun NoorStudyApp(
             }
         }
     }
+
+    if (showAiChat) {
+        AiChatDialog(
+            activeSessionId = aiChatState.activeSessionId,
+            sessions = aiChatState.sessions,
+            messages = aiChatState.messages,
+            isLoading = aiChatState.isLoading,
+            isGeneratingImage = aiChatState.isGeneratingImage,
+            errorMessage = aiChatState.errorMessage,
+            onSendMessage = onSendAiMessage,
+            onGenerateImage = onGenerateAiImage,
+            onNewChat = onNewAiChat,
+            onSelectSession = onSelectAiSession,
+            onDeleteSession = onDeleteAiSession,
+            onDeleteAllChats = onDeleteAllAiChats,
+            onDeleteMessage = onDeleteAiMessage,
+            onDismiss = { showAiChat = false }
+        )
+    }
 }
 
 @Composable
 private fun NoorStudyHeader(
     dateText: String,
+    userName: String,
     currentStreak: Int,
-    onClickStreakBadge: () -> Unit
+    isProfileActive: Boolean,
+    onClickStreakBadge: () -> Unit,
+    onClickProfile: () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
+    val initialChar = remember(userName) {
+        userName.trim().firstOrNull()?.uppercase(Locale.US) ?: "N"
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -230,7 +326,7 @@ private fun NoorStudyHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -276,23 +372,61 @@ private fun NoorStudyHeader(
             }
 
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.buttonSurface)
-                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
-                    .clickable(onClick = onClickStreakBadge)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .testTag("header_streak_badge"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(text = "\uD83D\uDD25", fontSize = 14.sp)
-                Text(
-                    text = currentStreak.toString(),
-                    color = colors.goldBright,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.buttonSurface)
+                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                        .clickable(onClick = onClickStreakBadge)
+                        .defaultMinSize(minHeight = 40.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("header_streak_badge"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(text = "\uD83D\uDD25", fontSize = 14.sp)
+                    Text(
+                        text = currentStreak.toString(),
+                        color = colors.goldBright,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Top Header Profile Button -> opens Profile page
+                val openProfileCd = stringResource(R.string.cd_open_profile)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onClickProfile)
+                        .semantics { contentDescription = openProfileCd }
+                        .testTag("header_profile_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (isProfileActive) colors.gold else colors.goldBadgeFill)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (isProfileActive) colors.goldBright else colors.gold,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initialChar,
+                            color = if (isProfileActive) colors.textOnGold else colors.goldBright,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
         }
         HorizontalDivider(thickness = 1.dp, color = colors.barDivider)

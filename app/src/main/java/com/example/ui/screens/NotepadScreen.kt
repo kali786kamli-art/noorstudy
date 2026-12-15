@@ -53,33 +53,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.local.NoteEntity
+import com.example.data.NoteCategoryDoc
+import com.example.data.StudyNoteDoc
 import com.example.ui.components.EmeraldCard
 import com.example.ui.components.EmeraldTextField
 import com.example.ui.components.GoldButton
 import com.example.ui.theme.NoorStudyThemeTokens
+import com.example.util.IndiaTime
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
 fun NotepadScreen(
-    categories: List<String>,
-    notes: List<NoteEntity>,
+    categories: List<NoteCategoryDoc>,
+    notes: List<StudyNoteDoc>,
     activeFilter: String,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onSelectFilter: (String) -> Unit,
     onAddCategory: (String) -> Unit,
-    onDeleteCategory: (String) -> Unit,
-    onSaveNote: (existingId: Long?, category: String, title: String, text: String) -> Unit,
-    onDeleteNote: (Long) -> Unit,
+    onDeleteCategory: (NoteCategoryDoc) -> Unit,
+    onSaveNote: (existingId: String?, category: String, title: String, text: String) -> Unit,
+    onDeleteNote: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
     var inlineCategoryInput by rememberSaveable { mutableStateOf("") }
-    var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
+    var editingNote by remember { mutableStateOf<StudyNoteDoc?>(null) }
     var showNoteDialog by remember { mutableStateOf(false) }
+
+    val categoryNames = remember(categories) { categories.map { it.name } }
 
     val noteCountsByCategory = remember(notes) {
         notes.groupingBy { it.category }.eachCount()
@@ -161,7 +164,7 @@ fun NotepadScreen(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "New Note",
+                    text = stringResource(R.string.btn_new_note),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -237,13 +240,15 @@ fun NotepadScreen(
                 )
 
                 categories.forEach { cat ->
-                    val count = noteCountsByCategory[cat] ?: 0
+                    val count = noteCountsByCategory[cat.name] ?: 0
                     CategoryFilterPill(
-                        label = "$cat ($count)",
-                        active = activeFilter == cat,
-                        onClick = { onSelectFilter(cat) },
+                        label = "${cat.name} ($count)",
+                        active = activeFilter == cat.name,
+                        onClick = { onSelectFilter(cat.name) },
                         onRemove = { onDeleteCategory(cat) },
-                        modifier = Modifier.testTag("filter_pill_${cat.lowercase(Locale.US).replace(" ", "_")}")
+                        modifier = Modifier.testTag(
+                            "filter_pill_${cat.name.lowercase(Locale.US).replace(" ", "_")}"
+                        )
                     )
                 }
             }
@@ -276,12 +281,12 @@ fun NotepadScreen(
     if (showNoteDialog) {
         val defaultCat = when {
             editingNote != null -> editingNote!!.category
-            activeFilter != "All" && activeFilter in categories -> activeFilter
-            else -> categories.firstOrNull() ?: "General"
+            activeFilter != "All" && activeFilter in categoryNames -> activeFilter
+            else -> categoryNames.firstOrNull() ?: "General"
         }
         NoteEditorDialog(
             existingNote = editingNote,
-            categories = categories.ifEmpty { listOf("General") },
+            categories = categoryNames.ifEmpty { listOf("General") },
             initialCategory = defaultCat,
             onDismiss = { showNoteDialog = false },
             onSave = { cat, title, body ->
@@ -387,16 +392,22 @@ private fun DashedEmptyNotesBox(modifier: Modifier = Modifier) {
 
 @Composable
 private fun NoteItemCard(
-    note: NoteEntity,
+    note: StudyNoteDoc,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
     val dateLabel = remember(note.createdAt) {
-        SimpleDateFormat("d MMM, h:mm a", Locale.US)
-            .format(Date(note.createdAt))
-            .replace("AM", "am")
-            .replace("PM", "pm")
+        val date = note.createdAt?.toDate()
+        if (date == null) {
+            "Just now"
+        } else {
+            SimpleDateFormat("d MMM, h:mm a", Locale.US).apply {
+                timeZone = IndiaTime.TIME_ZONE
+            }.format(date)
+                .replace("AM", "am")
+                .replace("PM", "pm")
+        }
     }
 
     EmeraldCard(
@@ -491,7 +502,7 @@ private fun NoteItemCard(
 
 @Composable
 private fun NoteEditorDialog(
-    existingNote: NoteEntity?,
+    existingNote: StudyNoteDoc?,
     categories: List<String>,
     initialCategory: String,
     onDismiss: () -> Unit,

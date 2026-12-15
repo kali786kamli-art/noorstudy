@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.AppFontFamily
 import com.example.ui.theme.NoorStudyThemeTokens
+import com.example.util.IndiaTime
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -398,38 +399,18 @@ fun CountdownEventDialog(
 }
 
 fun formatTargetDateDisplay(isoLocal: String): String {
-    val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm")
-    for (pattern in patterns) {
-        val date = runCatching {
-            SimpleDateFormat(pattern, Locale.US).apply {
-                isLenient = false
-                timeZone = TimeZone.getDefault()
-            }.parse(isoLocal)
-        }.getOrNull()
-        if (date != null) {
-            val out = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.US).apply {
-                timeZone = TimeZone.getDefault()
-            }.format(date)
-            return out.replace("AM", "am").replace("PM", "pm")
-        }
-    }
-    return isoLocal
+    val normalized = IndiaTime.normalizeIso(isoLocal) ?: return isoLocal
+    val millis = IndiaTime.parseIsoMillis(normalized) ?: return isoLocal
+    val cal = IndiaTime.nowCalendar(millis)
+    val hasSeconds = cal.get(Calendar.SECOND) != 0
+    val outPattern = if (hasSeconds) "d MMM yyyy, h:mm:ss a" else "d MMM yyyy, h:mm a"
+    val out = SimpleDateFormat(outPattern, Locale.US).apply {
+        timeZone = IndiaTime.TIME_ZONE
+    }.format(cal.time)
+    return out.replace("AM", "am").replace("PM", "pm")
 }
 
 private fun parseIsoToCalendar(isoLocal: String): Calendar {
-    val cal = Calendar.getInstance()
-    val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm")
-    for (pattern in patterns) {
-        val date = runCatching {
-            SimpleDateFormat(pattern, Locale.US).apply {
-                isLenient = false
-                timeZone = TimeZone.getDefault()
-            }.parse(isoLocal)
-        }.getOrNull()
-        if (date != null) {
-            cal.time = date
-            return cal
-        }
-    }
-    return cal
+    val millis = IndiaTime.parseIsoMillis(isoLocal)
+    return if (millis != null) IndiaTime.nowCalendar(millis) else IndiaTime.nowCalendar()
 }

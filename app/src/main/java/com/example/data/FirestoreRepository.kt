@@ -1,0 +1,536 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSource {
+
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private val auth = Firebase.auth
+
+    companion object {
+        val DEFAULT_CATEGORIES = listOf(
+            "Ct 1 - Physics",
+            "Ct 2 - Chemistry",
+            "General"
+        )
+
+        val DEFAULT_COUNTDOWNS = listOf(
+            "Final Board Exams" to "2027-03-01T09:00:00",
+            "Exam" to "2026-12-21T09:00:00"
+        )
+
+        private val ISO_DATE_TIME_REGEX =
+            Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$")
+        private val DATE_KEY_REGEX = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    }
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    }
+
+    private fun userDoc(uid: String) = db.collection("users").document(uid)
+
+    override fun observeProfile(uid: String): Flow<UserProfileDoc?> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid"
+        emitAll(
+            userDoc(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            UserProfileDoc::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else {
+                        null
+                    }
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.GET, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeCountdowns(uid: String): Flow<List<CountdownEventDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/countdowns"
+        emitAll(
+            userDoc(uid).collection("countdowns")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        CountdownEventDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeCheckInKeys(uid: String): Flow<Set<String>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/checkIns"
+        emitAll(
+            userDoc(uid).collection("checkIns")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StudyCheckInDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).mapNotNull { it.dateKey.takeIf { key -> key.isNotBlank() } }.toSet()
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeCategories(uid: String): Flow<List<NoteCategoryDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/categories"
+        emitAll(
+            userDoc(uid).collection("categories")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        NoteCategoryDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeNotes(uid: String): Flow<List<StudyNoteDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$uid/notes"
+        emitAll(
+            userDoc(uid).collection("notes")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StudyNoteDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override suspend fun ensureUserInitialized(
+        initialName: String?,
+        initialEmail: String?
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid)
+            docPath = ref.path
+            val snapshot = ref.get().await()
+            if (!snapshot.exists()) {
+                val safeName = initialName?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
+                    ?: UserProfileDoc.DEFAULT_DISPLAY_NAME
+                val safeEmail = initialEmail?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+                val payload = mapOf(
+                    "userId" to uid,
+                    "displayName" to safeName,
+                    "studyGoal" to "",
+                    "email" to safeEmail,
+                    "eventName" to UserProfileDoc.DEFAULT_EVENT_NAME,
+                    "eventDateIso" to UserProfileDoc.DEFAULT_EVENT_DATE,
+                    "soundEnabled" to true,
+                    "defaultsSeeded" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+
+                ref.set(payload).await()
+                seedDefaultUserCollections(uid)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun seedDefaultUserCollections(uid: String) {
+        val batch = db.batch()
+        DEFAULT_CATEGORIES.forEachIndexed { idx, catName ->
+            val catRef = userDoc(uid).collection("categories").document("default_cat_$idx")
+            batch.set(
+                catRef,
+                mapOf(
+                    "userId" to uid,
+                    "name" to catName,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        DEFAULT_COUNTDOWNS.forEachIndexed { idx, (name, iso) ->
+            val evtRef = userDoc(uid).collection("countdowns").document("default_evt_$idx")
+            batch.set(
+                evtRef,
+                mapOf(
+                    "userId" to uid,
+                    "name" to name,
+                    "targetDateIso" to iso,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
+    }
+
+    override suspend fun updateMainCountdown(eventName: String?, dateIsoLocal: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val cleanIso = dateIsoLocal.trim()
+            require(ISO_DATE_TIME_REGEX.matches(cleanIso)) { "Invalid date/time format" }
+            val ref = userDoc(uid)
+            docPath = ref.path
+            val updates = mutableMapOf<String, Any>(
+                "eventDateIso" to cleanIso,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val cleanName = eventName?.trim()?.take(80)
+            if (!cleanName.isNullOrEmpty()) {
+                updates["eventName"] = cleanName
+            }
+            ref.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addCountdownEvent(name: String, targetDateIso: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/countdowns"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(80)
+            val cleanIso = targetDateIso.trim()
+            require(cleanName.isNotEmpty()) { "Event name is required" }
+            require(ISO_DATE_TIME_REGEX.matches(cleanIso)) { "Invalid target date/time format" }
+            val ref = userDoc(uid).collection("countdowns").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "name" to cleanName,
+                    "targetDateIso" to cleanIso,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteCountdownEvent(eventId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/countdowns/$eventId"
+        return try {
+            val uid = requireUserId()
+            require(eventId.isNotBlank()) { "Countdown ID must not be blank" }
+            val ref = userDoc(uid).collection("countdowns").document(eventId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun recordStudyCheckIn(todayKey: String): Result<Boolean> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/checkIns/$todayKey"
+        return try {
+            val uid = requireUserId()
+            require(DATE_KEY_REGEX.matches(todayKey)) { "Invalid date key" }
+            val ref = userDoc(uid).collection("checkIns").document(todayKey)
+            docPath = ref.path
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                return Result.success(false)
+            }
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "dateKey" to todayKey,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setSoundEnabled(enabled: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "soundEnabled" to enabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun saveProfile(displayName: String, studyGoal: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val safeName = displayName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+            val safeGoal = studyGoal.trim().take(120)
+            val ref = userDoc(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "displayName" to safeName,
+                    "studyGoal" to safeGoal,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addCategory(rawName: String, existingNames: List<String>): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/categories"
+        return try {
+            val uid = requireUserId()
+            val cleanName = rawName.trim().take(40)
+            require(cleanName.isNotEmpty()) { "Category name cannot be empty" }
+            if (existingNames.any { it.equals(cleanName, ignoreCase = true) }) {
+                return Result.success(Unit)
+            }
+            val ref = userDoc(uid).collection("categories").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "name" to cleanName,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteCategory(categoryId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/categories/$categoryId"
+        return try {
+            val uid = requireUserId()
+            require(categoryId.isNotBlank()) { "Category ID cannot be blank" }
+            val ref = userDoc(uid).collection("categories").document(categoryId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun saveNote(
+        existingId: String?,
+        category: String,
+        rawTitle: String,
+        rawText: String
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/notes"
+        return try {
+            val uid = requireUserId()
+            val cleanCat = category.trim().take(40).ifEmpty { "General" }
+            val cleanTitle = rawTitle.trim().take(100)
+            val cleanText = rawText.trim().take(5000)
+            require(cleanTitle.isNotEmpty() || cleanText.isNotEmpty()) {
+                "Note title or text is required"
+            }
+
+            if (existingId.isNullOrBlank()) {
+                val ref = userDoc(uid).collection("notes").document()
+                docPath = ref.path
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "category" to cleanCat,
+                        "title" to cleanTitle,
+                        "text" to cleanText,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val ref = userDoc(uid).collection("notes").document(existingId)
+                docPath = ref.path
+                ref.update(
+                    mapOf(
+                        "category" to cleanCat,
+                        "title" to cleanTitle,
+                        "text" to cleanText,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(
+                e,
+                if (existingId.isNullOrBlank()) OperationType.CREATE else OperationType.UPDATE,
+                docPath
+            )
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteNote(noteId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/notes/$noteId"
+        return try {
+            val uid = requireUserId()
+            require(noteId.isNotBlank()) { "Note ID cannot be blank" }
+            val ref = userDoc(uid).collection("notes").document(noteId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun resetUserData(): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid)
+            docPath = ref.path
+
+            val subCollections = listOf("countdowns", "checkIns", "categories", "notes")
+            for (sub in subCollections) {
+                val docs = ref.collection(sub).get().await().documents
+                if (docs.isNotEmpty()) {
+                    val batch = db.batch()
+                    docs.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+
+            ref.update(
+                mapOf(
+                    "studyGoal" to "",
+                    "eventName" to UserProfileDoc.DEFAULT_EVENT_NAME,
+                    "eventDateIso" to UserProfileDoc.DEFAULT_EVENT_DATE,
+                    "soundEnabled" to true,
+                    "defaultsSeeded" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            seedDefaultUserCollections(uid)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private fun logIfActiveUser(
+        uid: String,
+        error: Throwable,
+        operation: OperationType,
+        path: String
+    ) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val exceptionToLog = firestoreError ?: (error as? Exception)
+        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, operation, path)
+        }
+    }
+}
