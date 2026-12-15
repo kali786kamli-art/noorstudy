@@ -28,6 +28,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     private val notesFlow = MutableStateFlow<List<StudyNoteDoc>>(emptyList())
     private val todosFlow = MutableStateFlow<List<TodoTaskDoc>>(emptyList())
     private val studyGoalsFlow = MutableStateFlow<List<DailyStudyGoalDoc>>(emptyList())
+    private val doubtsFlow = MutableStateFlow<List<StudyDoubtDoc>>(emptyList())
+    private val doubtSolutionsFlow = MutableStateFlow<List<DoubtSolutionDoc>>(emptyList())
 
     companion object {
         private const val KEY_SEEDED = "guest_seeded"
@@ -43,6 +45,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         private const val KEY_NOTES_JSON = "guest_notes_json"
         private const val KEY_TODOS_JSON = "guest_todos_json"
         private const val KEY_STUDY_GOALS_JSON = "guest_study_goals_json"
+        private const val KEY_DOUBTS_JSON = "guest_doubts_json"
+        private const val KEY_DOUBT_SOLUTIONS_JSON = "guest_doubt_solutions_json"
 
         private val ISO_DATE_TIME_REGEX =
             Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$")
@@ -60,6 +64,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     override fun observeNotes(uid: String): Flow<List<StudyNoteDoc>> = notesFlow.asStateFlow()
     override fun observeTodoTasks(uid: String): Flow<List<TodoTaskDoc>> = todosFlow.asStateFlow()
     override fun observeDailyStudyGoals(uid: String): Flow<List<DailyStudyGoalDoc>> = studyGoalsFlow.asStateFlow()
+    override fun observeDoubts(uid: String): Flow<List<StudyDoubtDoc>> = doubtsFlow.asStateFlow()
+    override fun observeDoubtSolutions(uid: String): Flow<List<DoubtSolutionDoc>> = doubtSolutionsFlow.asStateFlow()
 
     override suspend fun ensureUserInitialized(
         initialName: String?,
@@ -351,6 +357,92 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         return Result.success(Unit)
     }
 
+    override suspend fun postDoubt(
+        authorName: String,
+        subject: String,
+        topic: String,
+        description: String,
+        photoPreset: String,
+        photoLocalPath: String,
+        videoLabel: String
+    ): Result<Unit> {
+        val cleanDesc = description.trim().take(2000)
+        if (cleanDesc.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Please describe your doubt."))
+        }
+        val safeSubject = subject.trim().takeIf { it in StudyDoubtDoc.SUBJECTS }
+            ?: StudyDoubtDoc.SUBJECT_PHYSICS
+        val now = Timestamp(Date())
+        val doubt = StudyDoubtDoc(
+            id = UUID.randomUUID().toString(),
+            authorId = "guest",
+            authorName = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME },
+            subject = safeSubject,
+            topic = topic.trim().take(100),
+            description = cleanDesc,
+            photoPreset = photoPreset.trim().take(60),
+            photoLocalPath = photoLocalPath.trim().take(300),
+            videoLabel = videoLabel.trim().take(120),
+            solved = false,
+            createdAt = now,
+            updatedAt = now
+        )
+        val updated = listOf(doubt) + doubtsFlow.value
+        saveDoubtsToDisk(updated)
+        doubtsFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun setDoubtSolved(doubtId: String, solved: Boolean): Result<Unit> {
+        val now = Timestamp(Date())
+        val updated = doubtsFlow.value.map { item ->
+            if (item.id == doubtId) item.copy(solved = solved, updatedAt = now) else item
+        }
+        saveDoubtsToDisk(updated)
+        doubtsFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDoubt(doubtId: String): Result<Unit> {
+        val updatedDoubts = doubtsFlow.value.filterNot { it.id == doubtId }
+        val updatedSolutions = doubtSolutionsFlow.value.filterNot { it.doubtId == doubtId }
+        saveDoubtsToDisk(updatedDoubts)
+        saveDoubtSolutionsToDisk(updatedSolutions)
+        doubtsFlow.value = updatedDoubts
+        doubtSolutionsFlow.value = updatedSolutions
+        return Result.success(Unit)
+    }
+
+    override suspend fun addDoubtSolution(
+        doubtId: String,
+        authorName: String,
+        text: String
+    ): Result<Unit> {
+        val cleanText = text.trim().take(2000)
+        if (cleanText.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Solution cannot be empty."))
+        }
+        val solution = DoubtSolutionDoc(
+            id = UUID.randomUUID().toString(),
+            doubtId = doubtId,
+            authorId = "guest",
+            authorName = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME },
+            text = cleanText,
+            createdAt = Timestamp(Date())
+        )
+        val updated = doubtSolutionsFlow.value + solution
+        saveDoubtSolutionsToDisk(updated)
+        doubtSolutionsFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDoubtSolution(solutionId: String): Result<Unit> {
+        val updated = doubtSolutionsFlow.value.filterNot { it.id == solutionId }
+        saveDoubtSolutionsToDisk(updated)
+        doubtSolutionsFlow.value = updated
+        return Result.success(Unit)
+    }
+
     override suspend fun resetUserData(): Result<Unit> {
         prefs.edit().clear().apply()
         seedDefaults()
@@ -379,6 +471,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         saveNotesToDisk(emptyList())
         saveTodosToDisk(emptyList())
         saveStudyGoalsToDisk(emptyList())
+        saveDoubtsToDisk(emptyList())
+        saveDoubtSolutionsToDisk(emptyList())
         prefs.edit()
             .putStringSet(KEY_CHECKINS_SET, emptySet())
             .putBoolean(KEY_SEEDED, true)
@@ -390,6 +484,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         notesFlow.value = emptyList()
         todosFlow.value = emptyList()
         studyGoalsFlow.value = emptyList()
+        doubtsFlow.value = emptyList()
+        doubtSolutionsFlow.value = emptyList()
         checkInsFlow.value = emptySet()
     }
 
@@ -417,6 +513,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         notesFlow.value = parseNotes(prefs.getString(KEY_NOTES_JSON, "[]").orEmpty())
         todosFlow.value = parseTodos(prefs.getString(KEY_TODOS_JSON, "[]").orEmpty())
         studyGoalsFlow.value = parseStudyGoals(prefs.getString(KEY_STUDY_GOALS_JSON, "[]").orEmpty())
+        doubtsFlow.value = parseDoubts(prefs.getString(KEY_DOUBTS_JSON, "[]").orEmpty())
+        doubtSolutionsFlow.value = parseDoubtSolutions(prefs.getString(KEY_DOUBT_SOLUTIONS_JSON, "[]").orEmpty())
     }
 
     private fun defaultProfile(): UserProfileDoc = UserProfileDoc(
@@ -599,6 +697,82 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                 completedDateKey = obj.optString("completedDateKey", ""),
                 createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis()))),
                 updatedAt = Timestamp(Date(obj.optLong("updatedMs", System.currentTimeMillis())))
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveDoubtsToDisk(list: List<StudyDoubtDoc>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("authorId", item.authorId)
+                    put("authorName", item.authorName)
+                    put("subject", item.subject)
+                    put("topic", item.topic)
+                    put("description", item.description)
+                    put("photoPreset", item.photoPreset)
+                    put("photoLocalPath", item.photoLocalPath)
+                    put("videoLabel", item.videoLabel)
+                    put("solved", item.solved)
+                    put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+                    put("updatedMs", item.updatedAt?.toDate()?.time ?: System.currentTimeMillis())
+                }
+            )
+        }
+        prefs.edit().putString(KEY_DOUBTS_JSON, arr.toString()).apply()
+    }
+
+    private fun parseDoubts(raw: String): List<StudyDoubtDoc> = runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { idx ->
+            val obj = arr.getJSONObject(idx)
+            StudyDoubtDoc(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                authorId = obj.optString("authorId", "guest"),
+                authorName = obj.optString("authorName", UserProfileDoc.DEFAULT_DISPLAY_NAME),
+                subject = obj.optString("subject", StudyDoubtDoc.SUBJECT_PHYSICS),
+                topic = obj.optString("topic", ""),
+                description = obj.optString("description", ""),
+                photoPreset = obj.optString("photoPreset", ""),
+                photoLocalPath = obj.optString("photoLocalPath", ""),
+                videoLabel = obj.optString("videoLabel", ""),
+                solved = obj.optBoolean("solved", false),
+                createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis()))),
+                updatedAt = Timestamp(Date(obj.optLong("updatedMs", System.currentTimeMillis())))
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveDoubtSolutionsToDisk(list: List<DoubtSolutionDoc>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("doubtId", item.doubtId)
+                    put("authorId", item.authorId)
+                    put("authorName", item.authorName)
+                    put("text", item.text)
+                    put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+                }
+            )
+        }
+        prefs.edit().putString(KEY_DOUBT_SOLUTIONS_JSON, arr.toString()).apply()
+    }
+
+    private fun parseDoubtSolutions(raw: String): List<DoubtSolutionDoc> = runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { idx ->
+            val obj = arr.getJSONObject(idx)
+            DoubtSolutionDoc(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                doubtId = obj.optString("doubtId", ""),
+                authorId = obj.optString("authorId", "guest"),
+                authorName = obj.optString("authorName", UserProfileDoc.DEFAULT_DISPLAY_NAME),
+                text = obj.optString("text", ""),
+                createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis())))
             )
         }
     }.getOrDefault(emptyList())

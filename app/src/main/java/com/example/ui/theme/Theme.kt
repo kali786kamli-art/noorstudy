@@ -1,7 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -10,53 +10,64 @@ import androidx.compose.ui.graphics.Color
 
 @Immutable
 data class NoorStudyPalette(
-    val canvasTop: Color = EmeraldCanvasTop,
-    val canvasBottom: Color = EmeraldCanvasBottom,
-    val barSurface: Color = EmeraldBarSurface,
-    val barDivider: Color = EmeraldBarDivider,
-    val heroTop: Color = EmeraldHeroTop,
-    val heroBottom: Color = EmeraldHeroBottom,
-    val heroBorder: Color = EmeraldHeroBorder,
-    val cardSurface: Color = EmeraldCardSurface,
-    val cardBorder: Color = EmeraldCardBorder,
-    val deepInset: Color = EmeraldDeepInset,
-    val insetBorder: Color = EmeraldInsetBorder,
-    val navActivePill: Color = EmeraldNavActivePill,
-    val buttonSurface: Color = EmeraldButtonSurface,
-    val buttonBorder: Color = EmeraldButtonBorder,
-    val checkFill: Color = EmeraldCheckFill,
-    val gold: Color = GoldAccent,
-    val goldBright: Color = GoldBright,
-    val goldBadgeFill: Color = GoldBadgeFill,
-    val goldBadgeBorder: Color = GoldBadgeBorder,
-    val emerald: Color = MintEmeraldAccent,
+    val canvasTop: Color = WorkspaceCanvasTop,
+    val canvasBottom: Color = WorkspaceCanvasBottom,
+    val barSurface: Color = WorkspaceBarSurface,
+    val barDivider: Color = WorkspaceBarDivider,
+    val heroTop: Color = WorkspaceHeroTop,
+    val heroBottom: Color = WorkspaceHeroBottom,
+    val heroBorder: Color = WorkspaceHeroBorder,
+    val cardSurface: Color = WorkspaceCardSurface,
+    val cardBorder: Color = WorkspaceCardBorder,
+    val deepInset: Color = WorkspaceDeepInset,
+    val insetBorder: Color = WorkspaceInsetBorder,
+    val navActivePill: Color = WorkspaceNavActivePill,
+    val buttonSurface: Color = WorkspaceButtonSurface,
+    val buttonBorder: Color = WorkspaceButtonBorder,
+    val checkFill: Color = WorkspaceCheckFill,
+    // Primary brand accent tokens (Indigo)
+    val gold: Color = BrandIndigo,
+    val goldBright: Color = BrandIndigoDark,
+    val goldBadgeFill: Color = BrandIndigoSoft,
+    val goldBadgeBorder: Color = BrandIndigoBorder,
+    val brandDeep: Color = BrandIndigoDeep,
+    // Warm Amber streak & goal tokens
+    val amber: Color = AccentAmber,
+    val amberBright: Color = AccentAmberBright,
+    val amberSurface: Color = AccentAmberSoft,
+    val amberBorder: Color = AccentAmberBorder,
+    val emerald: Color = SuccessEmerald,
     val danger: Color = DangerRed,
-    val textPrimary: Color = TextWhite,
-    val textBody: Color = TextBodySoft,
-    val textSecondary: Color = TextSage,
-    val textMuted: Color = TextSageMuted,
-    val textOnGold: Color = TextOnGold
+    val textPrimary: Color = InkPrimary,
+    val textBody: Color = InkBody,
+    val textSecondary: Color = InkSecondary,
+    val textMuted: Color = InkMuted,
+    val textOnGold: Color = TextOnBrand
 )
 
-private val EmeraldDarkPalette = NoorStudyPalette()
+private val CleanWorkspaceLightPalette = NoorStudyPalette()
 
-private val EmeraldDarkColorScheme = darkColorScheme(
-    primary = GoldAccent,
-    onPrimary = TextOnGold,
-    secondary = MintEmeraldAccent,
-    onSecondary = TextOnGold,
-    background = EmeraldCanvasBottom,
-    onBackground = TextWhite,
-    surface = EmeraldCardSurface,
-    onSurface = TextWhite,
-    surfaceVariant = EmeraldDeepInset,
-    onSurfaceVariant = TextSage,
-    outline = EmeraldCardBorder,
+private val CleanWorkspaceColorScheme = lightColorScheme(
+    primary = BrandIndigo,
+    onPrimary = TextOnBrand,
+    primaryContainer = BrandIndigoSoft,
+    onPrimaryContainer = BrandIndigoDeep,
+    secondary = AccentAmber,
+    onSecondary = TextOnBrand,
+    secondaryContainer = AccentAmberSoft,
+    onSecondaryContainer = AccentAmber,
+    background = WorkspaceCanvasBottom,
+    onBackground = InkPrimary,
+    surface = WorkspaceCardSurface,
+    onSurface = InkPrimary,
+    surfaceVariant = WorkspaceButtonSurface,
+    onSurfaceVariant = InkSecondary,
+    outline = WorkspaceCardBorder,
     error = DangerRed,
-    onError = TextWhite
+    onError = TextOnBrand
 )
 
-val LocalNoorStudyColors = staticCompositionLocalOf { EmeraldDarkPalette }
+val LocalNoorStudyColors = staticCompositionLocalOf { CleanWorkspaceLightPalette }
 
 object NoorStudyThemeTokens {
     val colors: NoorStudyPalette
@@ -67,9 +78,9 @@ object NoorStudyThemeTokens {
 fun NoorStudyTheme(
     content: @Composable () -> Unit
 ) {
-    CompositionLocalProvider(LocalNoorStudyColors provides EmeraldDarkPalette) {
+    CompositionLocalProvider(LocalNoorStudyColors provides CleanWorkspaceLightPalette) {
         MaterialTheme(
-            colorScheme = EmeraldDarkColorScheme,
+            colorScheme = CleanWorkspaceColorScheme,
             typography = NoorStudyTypography,
             content = content
         )

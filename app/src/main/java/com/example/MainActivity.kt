@@ -110,8 +110,8 @@ class MainActivity : ComponentActivity() {
 
         runCatching {
             enableEdgeToEdge(
-                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+                statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
             )
         }.onFailure { error ->
             Log.w(TAG, "enableEdgeToEdge failed", error)
@@ -353,7 +353,8 @@ private fun NoorStudyRoot() {
                         aiChatStorage = aiChatStorage,
                         initialDisplayName = signedInUser?.displayName,
                         initialEmail = signedInUser?.email,
-                        isGuest = isGuest
+                        isGuest = isGuest,
+                        ensureFirebaseReady = { isFirebaseAvailable(appContext) }
                     )
                 }
             }
@@ -392,6 +393,11 @@ private fun NoorStudyRoot() {
             onAddDailyStudyGoal = viewModel::addDailyStudyGoal,
             onToggleDailyStudyGoal = viewModel::toggleDailyStudyGoal,
             onDeleteDailyStudyGoal = viewModel::deleteDailyStudyGoal,
+            onPostDoubt = viewModel::postDoubt,
+            onToggleDoubtSolved = viewModel::toggleDoubtSolved,
+            onDeleteDoubt = viewModel::deleteDoubt,
+            onAddDoubtSolution = viewModel::addDoubtSolution,
+            onDeleteDoubtSolution = viewModel::deleteDoubtSolution,
             onSendAiMessage = viewModel::sendAiMessage,
             onGenerateAiImage = viewModel::generateAiImage,
             onNewAiChat = viewModel::startNewAiChat,

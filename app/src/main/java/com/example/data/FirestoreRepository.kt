@@ -208,6 +208,46 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         )
     }
 
+    override fun observeDoubts(uid: String): Flow<List<StudyDoubtDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "doubts"
+        emitAll(
+            db.collection("doubts")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StudyDoubtDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeDoubtSolutions(uid: String): Flow<List<DoubtSolutionDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "doubtSolutions"
+        emitAll(
+            db.collection("doubtSolutions")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DoubtSolutionDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
     override suspend fun ensureUserInitialized(
         initialName: String?,
         initialEmail: String?
@@ -722,6 +762,142 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             val uid = requireUserId()
             require(goalId.isNotBlank()) { "Goal ID cannot be blank" }
             val ref = userDoc(uid).collection("studyGoals").document(goalId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun postDoubt(
+        authorName: String,
+        subject: String,
+        topic: String,
+        description: String,
+        photoPreset: String,
+        photoLocalPath: String,
+        videoLabel: String
+    ): Result<Unit> {
+        var docPath = "doubts"
+        return try {
+            val uid = requireUserId()
+            val cleanDesc = description.trim().take(2000)
+            require(cleanDesc.isNotEmpty()) { "Please describe your doubt." }
+            val safeSubject = subject.trim().takeIf { it in StudyDoubtDoc.SUBJECTS }
+                ?: StudyDoubtDoc.SUBJECT_PHYSICS
+            val safeTopic = topic.trim().take(100)
+            val safeAuthor = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+            val safePreset = photoPreset.trim().take(60)
+            val safePhotoPath = photoLocalPath.trim().take(300)
+            val safeVideo = videoLabel.trim().take(120)
+
+            val ref = db.collection("doubts").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "authorId" to uid,
+                    "authorName" to safeAuthor,
+                    "subject" to safeSubject,
+                    "topic" to safeTopic,
+                    "description" to cleanDesc,
+                    "photoPreset" to safePreset,
+                    "photoLocalPath" to safePhotoPath,
+                    "videoLabel" to safeVideo,
+                    "solved" to false,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setDoubtSolved(doubtId: String, solved: Boolean): Result<Unit> {
+        var docPath = "doubts/$doubtId"
+        return try {
+            requireUserId()
+            require(doubtId.isNotBlank()) { "Doubt ID cannot be blank" }
+            val ref = db.collection("doubts").document(doubtId)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "solved" to solved,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteDoubt(doubtId: String): Result<Unit> {
+        var docPath = "doubts/$doubtId"
+        return try {
+            requireUserId()
+            require(doubtId.isNotBlank()) { "Doubt ID cannot be blank" }
+            val ref = db.collection("doubts").document(doubtId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addDoubtSolution(
+        doubtId: String,
+        authorName: String,
+        text: String
+    ): Result<Unit> {
+        var docPath = "doubtSolutions"
+        return try {
+            val uid = requireUserId()
+            require(doubtId.isNotBlank()) { "Doubt ID cannot be blank" }
+            val cleanText = text.trim().take(2000)
+            require(cleanText.isNotEmpty()) { "Solution cannot be empty." }
+            val safeAuthor = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+            val ref = db.collection("doubtSolutions").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "doubtId" to doubtId,
+                    "authorId" to uid,
+                    "authorName" to safeAuthor,
+                    "text" to cleanText,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteDoubtSolution(solutionId: String): Result<Unit> {
+        var docPath = "doubtSolutions/$solutionId"
+        return try {
+            requireUserId()
+            require(solutionId.isNotBlank()) { "Solution ID cannot be blank" }
+            val ref = db.collection("doubtSolutions").document(solutionId)
             docPath = ref.path
             ref.delete().await()
             Result.success(Unit)

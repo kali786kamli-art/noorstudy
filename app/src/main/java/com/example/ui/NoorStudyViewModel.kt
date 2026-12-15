@@ -12,9 +12,11 @@ import com.example.ai.NoorAiAssistant
 import com.example.audio.BellSoundPlayer
 import com.example.data.CountdownEventDoc
 import com.example.data.DailyStudyGoalDoc
+import com.example.data.DoubtSolutionDoc
 import com.example.data.FirestoreRepository
 import com.example.data.NoorStudyDataSource
 import com.example.data.NoteCategoryDoc
+import com.example.data.StudyDoubtDoc
 import com.example.data.StudyNoteDoc
 import com.example.data.TodoTaskDoc
 import com.example.data.UserProfileDoc
@@ -49,12 +51,14 @@ import java.util.TimeZone
 import java.util.UUID
 
 private const val TAG = "NoorStudyViewModel"
+private const val MISSING_FIREBASE_AI_MESSAGE =
+    "AI is unavailable in this APK because Firebase config (app/google-services.json) was missing during the build. Generate the APK directly from AI Studio (Settings → Generate APK) or include app/google-services.json in your build."
+private const val APP_CHECK_BLOCKED_MESSAGE =
+    "AI request was blocked by Firebase App Check (403). Install the Release APK from AI Studio so reCAPTCHA App Check activates automatically."
 
 enum class NoorTab {
-    TIMER,
-    PLANNER,
-    BELL,
-    NOTES,
+    HOME,
+    CONNECT,
     PROFILE
 }
 
@@ -67,7 +71,8 @@ data class StreakStats(
 )
 
 data class NoorStudyUiState(
-    val activeTab: NoorTab = NoorTab.TIMER,
+    val activeTab: NoorTab = NoorTab.HOME,
+    val currentUserId: String = "guest",
     val headerDateText: String = "",
     val todayDateKey: String = "",
     val hijriDayOffset: Int = 0,
@@ -85,6 +90,8 @@ data class NoorStudyUiState(
     val notes: List<StudyNoteDoc> = emptyList(),
     val todoTasks: List<TodoTaskDoc> = emptyList(),
     val dailyStudyGoals: List<DailyStudyGoalDoc> = emptyList(),
+    val doubts: List<StudyDoubtDoc> = emptyList(),
+    val doubtSolutions: List<DoubtSolutionDoc> = emptyList(),
     val activeFilter: String = "All",
     val searchQuery: String = "",
     val syncError: String? = null
@@ -106,13 +113,14 @@ class NoorStudyViewModel(
     private val aiChatStorage: AiChatStorage,
     private val initialDisplayName: String?,
     private val initialEmail: String?,
-    private val isGuest: Boolean = false
+    private val isGuest: Boolean = false,
+    private val ensureFirebaseReady: () -> Boolean = { true }
 ) : ViewModel() {
 
     private val bellSoundPlayer = BellSoundPlayer()
     private val aiAssistant by lazy { NoorAiAssistant() }
 
-    private val activeTabFlow = MutableStateFlow(NoorTab.TIMER)
+    private val activeTabFlow = MutableStateFlow(NoorTab.HOME)
     private val activeFilterFlow = MutableStateFlow("All")
     private val searchQueryFlow = MutableStateFlow("")
     private val nowMillisFlow = MutableStateFlow(System.currentTimeMillis())
@@ -155,6 +163,14 @@ class NoorStudyViewModel(
             handleStreamError(error)
             emit(emptyList())
         }
+        val doubtsFlow = repository.observeDoubts(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
+        val doubtSolutionsFlow = repository.observeDoubtSolutions(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
 
         val corePersistenceFlow = combine(
             profileFlow,
@@ -175,9 +191,16 @@ class NoorStudyViewModel(
         val persistenceFlow = combine(
             corePersistenceFlow,
             todosFlow,
-            studyGoalsFlow
-        ) { core, todos, studyGoals ->
-            core.copy(todos = todos, studyGoals = studyGoals)
+            studyGoalsFlow,
+            doubtsFlow,
+            doubtSolutionsFlow
+        ) { core, todos, studyGoals, doubts, solutions ->
+            core.copy(
+                todos = todos,
+                studyGoals = studyGoals,
+                doubts = doubts,
+                doubtSolutions = solutions
+            )
         }
 
         val uiControlsFlow = combine(
@@ -220,6 +243,7 @@ class NoorStudyViewModel(
 
             NoorStudyUiState(
                 activeTab = controls.tab,
+                currentUserId = uid,
                 headerDateText = formatHeaderDate(controls.now),
                 todayDateKey = formatDateKey(controls.now),
                 hijriDayOffset = hijriDayOffset,
@@ -237,6 +261,8 @@ class NoorStudyViewModel(
                 notes = snapshot.notes,
                 todoTasks = snapshot.todos,
                 dailyStudyGoals = snapshot.studyGoals,
+                doubts = snapshot.doubts,
+                doubtSolutions = snapshot.doubtSolutions,
                 activeFilter = effectiveFilter,
                 searchQuery = controls.query,
                 syncError = controls.syncError
@@ -245,6 +271,7 @@ class NoorStudyViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = buildInitialState(
+                uid = uid,
                 now = System.currentTimeMillis(),
                 initialDisplayName = initialDisplayName,
                 initialEmail = initialEmail,
@@ -378,7 +405,7 @@ class NoorStudyViewModel(
                 .onSuccess {
                     activeFilterFlow.value = "All"
                     searchQueryFlow.value = ""
-                    activeTabFlow.value = NoorTab.TIMER
+                    activeTabFlow.value = NoorTab.HOME
                     deleteAllAiChats()
                     nowMillisFlow.value = System.currentTimeMillis()
                     emitMessage(R.string.msg_data_reset)
@@ -554,6 +581,74 @@ class NoorStudyViewModel(
             }
     }
 
+    fun postDoubt(
+        subject: String,
+        topic: String,
+        description: String,
+        photoPreset: String,
+        photoLocalPath: String,
+        videoLabel: String
+    ) {
+        if (description.isBlank()) return
+        viewModelScope.launch {
+            val authorName = uiState.value.userName
+            repository.postDoubt(
+                authorName = authorName,
+                subject = subject,
+                topic = topic,
+                description = description,
+                photoPreset = photoPreset,
+                photoLocalPath = photoLocalPath,
+                videoLabel = videoLabel
+            ).onSuccess {
+                emitMessage(R.string.msg_doubt_posted)
+            }.onFailure { error ->
+                syncErrorFlow.value = error.localizedMessage ?: "Failed to post doubt."
+            }
+        }
+    }
+
+    fun toggleDoubtSolved(doubtId: String, solved: Boolean) {
+        viewModelScope.launch {
+            repository.setDoubtSolved(doubtId, solved)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update doubt status."
+                }
+        }
+    }
+
+    fun deleteDoubt(doubtId: String) {
+        viewModelScope.launch {
+            repository.deleteDoubt(doubtId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete doubt."
+                }
+        }
+    }
+
+    fun addDoubtSolution(doubtId: String, text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            val authorName = uiState.value.userName
+            repository.addDoubtSolution(doubtId, authorName, text)
+                .onSuccess {
+                    emitMessage(R.string.msg_solution_posted)
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to post solution."
+                }
+        }
+    }
+
+    fun deleteDoubtSolution(solutionId: String) {
+        viewModelScope.launch {
+            repository.deleteDoubtSolution(solutionId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete solution."
+                }
+        }
+    }
+
     private fun loadInitialAiChatState(): AiChatUiState {
         val saved = aiChatStorage.loadSessions()
         val latest = saved.firstOrNull()
@@ -726,6 +821,17 @@ class NoorStudyViewModel(
                     currentStreak = snapshot.streakStats.currentStreak,
                     isBellDoneToday = snapshot.streakStats.isTappedToday
                 )
+
+                val isOfflineCreatorQuery = NoorAiAssistant.detectCreatorReply(prompt) != null
+                if (!isOfflineCreatorQuery && !ensureFirebaseReady()) {
+                    _aiChatState.value = _aiChatState.value.copy(
+                        isLoading = false,
+                        isGeneratingImage = false,
+                        streamingReplyText = null,
+                        errorMessage = MISSING_FIREBASE_AI_MESSAGE
+                    )
+                    return@launch
+                }
 
                 val response = aiAssistant.sendMessage(
                     userMessage = prompt,
@@ -901,7 +1007,7 @@ class NoorStudyViewModel(
                     isLoading = false,
                     isGeneratingImage = false,
                     streamingReplyText = null,
-                    errorMessage = e.localizedMessage ?: "AI request failed. Please try again."
+                    errorMessage = formatAiErrorMessage(e, "AI request failed. Please try again.")
                 )
             }
         }
@@ -926,6 +1032,14 @@ class NoorStudyViewModel(
 
         viewModelScope.launch {
             try {
+                if (!ensureFirebaseReady()) {
+                    _aiChatState.value = _aiChatState.value.copy(
+                        isLoading = false,
+                        isGeneratingImage = false,
+                        errorMessage = MISSING_FIREBASE_AI_MESSAGE
+                    )
+                    return@launch
+                }
                 val bitmap = aiAssistant.generateImage(prompt)
                 val savedPath = aiChatStorage.saveImageBitmap(bitmap)
                 if (savedPath == null) {
@@ -963,9 +1077,23 @@ class NoorStudyViewModel(
                 _aiChatState.value = _aiChatState.value.copy(
                     isLoading = false,
                     isGeneratingImage = false,
-                    errorMessage = e.localizedMessage ?: "Image generation failed. Please try again."
+                    errorMessage = formatAiErrorMessage(e, "Image generation failed. Please try again.")
                 )
             }
+        }
+    }
+
+    private fun formatAiErrorMessage(error: Throwable, fallback: String): String {
+        val raw = error.localizedMessage.orEmpty()
+        return when {
+            raw.contains("Default FirebaseApp is not initialized", ignoreCase = true) ||
+                raw.contains("FirebaseApp", ignoreCase = true) -> MISSING_FIREBASE_AI_MESSAGE
+
+            raw.contains("App Check", ignoreCase = true) ||
+                raw.contains("403") -> APP_CHECK_BLOCKED_MESSAGE
+
+            raw.isNotBlank() -> raw
+            else -> fallback
         }
     }
 
@@ -1012,7 +1140,9 @@ class NoorStudyViewModel(
         val categories: List<NoteCategoryDoc>,
         val notes: List<StudyNoteDoc>,
         val todos: List<TodoTaskDoc> = emptyList(),
-        val studyGoals: List<DailyStudyGoalDoc> = emptyList()
+        val studyGoals: List<DailyStudyGoalDoc> = emptyList(),
+        val doubts: List<StudyDoubtDoc> = emptyList(),
+        val doubtSolutions: List<DoubtSolutionDoc> = emptyList()
     )
 
     private data class UiControls(
@@ -1025,12 +1155,14 @@ class NoorStudyViewModel(
 
     companion object {
         private fun buildInitialState(
+            uid: String,
             now: Long,
             initialDisplayName: String?,
             initialEmail: String?,
             isGuest: Boolean
         ): NoorStudyUiState {
             return NoorStudyUiState(
+                currentUserId = uid,
                 headerDateText = formatHeaderDate(now),
                 todayDateKey = formatDateKey(now),
                 countdown = computeCountdown(UserProfileDoc.DEFAULT_EVENT_DATE, now),

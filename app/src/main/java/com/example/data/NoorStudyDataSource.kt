@@ -10,6 +10,8 @@ interface NoorStudyDataSource {
     fun observeNotes(uid: String): Flow<List<StudyNoteDoc>>
     fun observeTodoTasks(uid: String): Flow<List<TodoTaskDoc>>
     fun observeDailyStudyGoals(uid: String): Flow<List<DailyStudyGoalDoc>>
+    fun observeDoubts(uid: String): Flow<List<StudyDoubtDoc>>
+    fun observeDoubtSolutions(uid: String): Flow<List<DoubtSolutionDoc>>
 
     suspend fun ensureUserInitialized(initialName: String?, initialEmail: String?): Result<Unit>
     suspend fun updateMainCountdown(eventName: String?, dateIsoLocal: String): Result<Unit>
@@ -42,5 +44,22 @@ interface NoorStudyDataSource {
     suspend fun addDailyStudyGoal(rawTitle: String): Result<Unit>
     suspend fun setDailyStudyGoalCompletedDate(goalId: String, completedDateKey: String): Result<Unit>
     suspend fun deleteDailyStudyGoal(goalId: String): Result<Unit>
+    suspend fun postDoubt(
+        authorName: String,
+        subject: String,
+        topic: String,
+        description: String,
+        photoPreset: String,
+        photoLocalPath: String,
+        videoLabel: String
+    ): Result<Unit>
+    suspend fun setDoubtSolved(doubtId: String, solved: Boolean): Result<Unit>
+    suspend fun deleteDoubt(doubtId: String): Result<Unit>
+    suspend fun addDoubtSolution(
+        doubtId: String,
+        authorName: String,
+        text: String
+    ): Result<Unit>
+    suspend fun deleteDoubtSolution(solutionId: String): Result<Unit>
     suspend fun resetUserData(): Result<Unit>
 }

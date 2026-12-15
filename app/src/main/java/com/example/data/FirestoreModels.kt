@@ -104,3 +104,46 @@ data class DailyStudyGoalDoc(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class StudyDoubtDoc(
+    @DocumentId val id: String = "",
+    val authorId: String = "",
+    val authorName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
+    val subject: String = SUBJECT_PHYSICS,
+    val topic: String = "",
+    val description: String = "",
+    val photoPreset: String = "",
+    val photoLocalPath: String = "",
+    val videoLabel: String = "",
+    val solved: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    companion object {
+        const val SUBJECT_PHYSICS = "Physics"
+        const val SUBJECT_CHEMISTRY = "Chemistry"
+        const val SUBJECT_MATH = "Math"
+        const val SUBJECT_CS = "CS"
+
+        val SUBJECTS = listOf(SUBJECT_PHYSICS, SUBJECT_CHEMISTRY, SUBJECT_MATH, SUBJECT_CS)
+        val DIAGRAM_PRESETS = listOf(
+            "Free Body Diagram",
+            "Organic Mechanism",
+            "Coordinate Graph",
+            "Circuit / Logic Flow"
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DoubtSolutionDoc(
+    @DocumentId val id: String = "",
+    val doubtId: String = "",
+    val authorId: String = "",
+    val authorName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)

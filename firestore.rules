@@ -101,6 +101,28 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidStudyDoubt(data, authorId) {
+      return data.authorId is string && data.authorId == authorId &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.subject is string && data.subject in ['Physics', 'Chemistry', 'Math', 'CS'] &&
+             data.topic is string && data.topic.size() <= 100 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+             data.photoPreset is string && data.photoPreset.size() <= 60 &&
+             data.photoLocalPath is string && data.photoLocalPath.size() <= 300 &&
+             data.videoLabel is string && data.videoLabel.size() <= 120 &&
+             data.solved is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDoubtSolution(data, authorId) {
+      return data.doubtId is string && isValidId(data.doubtId) &&
+             data.authorId is string && data.authorId == authorId &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
     // --- USER PROFILE & PRIVATE SUBCOLLECTIONS ---
     match /users/{userId} {
       // Strictly owner-only PII & settings isolation
@@ -259,6 +281,57 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(goalId);
       }
+    }
+
+    // --- CONNECT COMMUNITY DOUBTS & SOLUTIONS ---
+    match /doubts/{doubtId} {
+      allow get: if isSignedIn() && isValidId(doubtId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(doubtId) &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'subject', 'topic', 'description',
+                         'photoPreset', 'photoLocalPath', 'videoLabel', 'solved', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'subject', 'topic', 'description',
+                         'photoPreset', 'photoLocalPath', 'videoLabel', 'solved', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidStudyDoubt(incoming(), request.auth.uid);
+
+      allow update: if isSignedIn() &&
+                       isValidId(doubtId) &&
+                       existing().authorId == request.auth.uid &&
+                       isValidStudyDoubt(incoming(), existing().authorId) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['solved', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(doubtId) &&
+                       existing().authorId == request.auth.uid;
+    }
+
+    match /doubtSolutions/{solutionId} {
+      allow get: if isSignedIn() && isValidId(solutionId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(solutionId) &&
+                       incoming().keys().hasAll([
+                         'doubtId', 'authorId', 'authorName', 'text', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'doubtId', 'authorId', 'authorName', 'text', 'createdAt'
+                       ]) &&
+                       isValidDoubtSolution(incoming(), request.auth.uid);
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidId(solutionId) &&
+                       existing().authorId == request.auth.uid;
     }
   }
 }

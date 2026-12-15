@@ -88,6 +88,8 @@ val activeMainSourcePaths = setOf(
   "com/example/ui/components/NoorStudyComponents.kt",
   "com/example/ui/screens/AiChatSheet.kt",
   "com/example/ui/screens/AuthScreen.kt",
+  "com/example/ui/screens/ConnectScreen.kt",
+  "com/example/ui/screens/HomeWorkspaceScreen.kt",
   "com/example/ui/screens/NotepadScreen.kt",
   "com/example/ui/screens/PlannerScreen.kt",
   "com/example/ui/screens/ProfileScreen.kt",

@@ -1,0 +1,1127 @@
+package com.example.ui.screens
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.DoubtSolutionDoc
+import com.example.data.StudyDoubtDoc
+import com.example.ui.components.EmeraldTextField
+import com.example.ui.components.GoldButton
+import com.example.ui.theme.NoorStudyThemeTokens
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+enum class ConnectMode {
+    ASK,
+    SOLVE
+}
+
+private enum class DoubtStatusFilter {
+    OPEN,
+    ALL,
+    SOLVED
+}
+
+@Composable
+fun ConnectScreen(
+    currentUserId: String,
+    doubts: List<StudyDoubtDoc>,
+    solutions: List<DoubtSolutionDoc>,
+    onPostDoubt: (
+        subject: String,
+        topic: String,
+        description: String,
+        photoPreset: String,
+        photoLocalPath: String,
+        videoLabel: String
+    ) -> Unit,
+    onToggleDoubtSolved: (doubtId: String, solved: Boolean) -> Unit,
+    onDeleteDoubt: (String) -> Unit,
+    onAddSolution: (doubtId: String, text: String) -> Unit,
+    onDeleteSolution: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val context = LocalContext.current
+
+    var mode by rememberSaveable { mutableStateOf(ConnectMode.ASK) }
+
+    // Ask Doubt composer state
+    var selectedSubject by rememberSaveable { mutableStateOf(StudyDoubtDoc.SUBJECT_PHYSICS) }
+    var topicInput by rememberSaveable { mutableStateOf("") }
+    var descriptionInput by rememberSaveable { mutableStateOf("") }
+    var selectedPhotoPreset by rememberSaveable { mutableStateOf("") }
+    var selectedPhotoLocalPath by rememberSaveable { mutableStateOf("") }
+    var selectedVideoLabel by rememberSaveable { mutableStateOf("") }
+
+    // Solve Doubt filter state
+    var subjectFilter by rememberSaveable { mutableStateOf("All") }
+    var statusFilter by rememberSaveable { mutableStateOf(DoubtStatusFilter.OPEN) }
+
+    // Zero-permission Android Photo Picker for image and video attachments
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val savedPath = copyPickedPhotoToCache(context, uri)
+            if (savedPath != null) {
+                selectedPhotoLocalPath = savedPath
+            }
+        }
+    }
+
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            selectedVideoLabel = resolveDisplayName(context, uri) ?: "Attached short video clip"
+        }
+    }
+
+    val solutionsByDoubt = remember(solutions) {
+        solutions.groupBy { it.doubtId }
+    }
+    val openDoubtCount = remember(doubts) { doubts.count { !it.solved } }
+    val myDoubts = remember(doubts, currentUserId) {
+        doubts.filter { it.authorId == currentUserId }
+    }
+    val filteredSolveDoubts = remember(doubts, subjectFilter, statusFilter) {
+        doubts.filter { doubt ->
+            val subjectOk = subjectFilter == "All" || doubt.subject.equals(subjectFilter, ignoreCase = true)
+            val statusOk = when (statusFilter) {
+                DoubtStatusFilter.OPEN -> !doubt.solved
+                DoubtStatusFilter.SOLVED -> doubt.solved
+                DoubtStatusFilter.ALL -> true
+            }
+            subjectOk && statusOk
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // =================================================================
+        // TWO PROMINENT TOP MODE BUTTONS: Ask Doubt vs Solve Doubt
+        // =================================================================
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ConnectModeButton(
+                title = stringResource(R.string.connect_ask_doubt),
+                subtitle = stringResource(R.string.connect_ask_subtitle),
+                symbol = "+",
+                active = mode == ConnectMode.ASK,
+                onClick = { mode = ConnectMode.ASK },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("connect_mode_ask")
+            )
+            ConnectModeButton(
+                title = stringResource(R.string.connect_solve_doubt),
+                subtitle = stringResource(R.string.connect_open_doubts_count, openDoubtCount),
+                symbol = "✓",
+                active = mode == ConnectMode.SOLVE,
+                onClick = { mode = ConnectMode.SOLVE },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("connect_mode_solve")
+            )
+        }
+
+        if (mode == ConnectMode.ASK) {
+            // =============================================================
+            // ASK DOUBT COMPOSER CARD
+            // =============================================================
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = colors.cardSurface,
+                border = BorderStroke(1.dp, colors.cardBorder),
+                shadowElevation = 2.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.connect_ask_card_title),
+                                color = colors.textPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.connect_ask_card_subtitle),
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.goldBadgeFill)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.connect_ask_mode_badge),
+                                color = colors.brandDeep,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
+
+                    // Subject Selector
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.connect_label_subject),
+                            color = colors.textBody,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StudyDoubtDoc.SUBJECTS.forEach { subject ->
+                                val isSelected = selectedSubject == subject
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (isSelected) colors.gold else colors.deepInset)
+                                        .border(
+                                            1.dp,
+                                            if (isSelected) colors.gold else colors.insetBorder,
+                                            RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable { selectedSubject = subject }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        .testTag("connect_subject_$subject")
+                                ) {
+                                    Text(
+                                        text = subject,
+                                        color = if (isSelected) colors.textOnGold else colors.textBody,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Topic / Chapter Input
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.connect_label_topic),
+                            color = colors.textBody,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        EmeraldTextField(
+                            value = topicInput,
+                            onValueChange = { topicInput = it },
+                            placeholder = stringResource(R.string.connect_topic_placeholder),
+                            cornerRadius = 16.dp,
+                            modifier = Modifier.testTag("connect_topic_input")
+                        )
+                    }
+
+                    // Doubt Description Input
+                    EmeraldTextField(
+                        value = descriptionInput,
+                        onValueChange = { descriptionInput = it },
+                        placeholder = stringResource(R.string.connect_desc_placeholder),
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 6,
+                        cornerRadius = 16.dp,
+                        minHeight = 96.dp,
+                        modifier = Modifier.testTag("connect_desc_input")
+                    )
+
+                    // Photo / Diagram Attachment Box
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.deepInset)
+                            .border(1.dp, colors.insetBorder, RoundedCornerShape(16.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = colors.textBody,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.connect_photo_label),
+                                    color = colors.textBody,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SmallAttachmentButton(
+                                    label = stringResource(R.string.connect_choose_photo),
+                                    isPrimary = false,
+                                    onClick = {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("connect_choose_photo_button")
+                                )
+                                SmallAttachmentButton(
+                                    label = stringResource(R.string.connect_diagram_preset),
+                                    isPrimary = true,
+                                    onClick = {
+                                        val presets = StudyDoubtDoc.DIAGRAM_PRESETS
+                                        val nextIdx = (presets.indexOf(selectedPhotoPreset) + 1) % presets.size
+                                        selectedPhotoPreset = presets[nextIdx]
+                                    },
+                                    modifier = Modifier.testTag("connect_diagram_preset_button")
+                                )
+                            }
+                        }
+
+                        if (selectedPhotoLocalPath.isNotBlank()) {
+                            LocalPhotoPreview(
+                                path = selectedPhotoLocalPath,
+                                onRemove = { selectedPhotoLocalPath = "" }
+                            )
+                        }
+                        if (selectedPhotoPreset.isNotBlank()) {
+                            AttachmentPill(
+                                icon = Icons.Outlined.Image,
+                                label = "Diagram: $selectedPhotoPreset",
+                                onRemove = { selectedPhotoPreset = "" }
+                            )
+                        }
+                    }
+
+                    // Short Video Attachment Box
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.deepInset)
+                            .border(1.dp, colors.insetBorder, RoundedCornerShape(16.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Videocam,
+                                    contentDescription = null,
+                                    tint = colors.textBody,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.connect_video_label),
+                                    color = colors.textBody,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            SmallAttachmentButton(
+                                label = stringResource(R.string.connect_upload_video),
+                                isPrimary = false,
+                                onClick = {
+                                    videoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                modifier = Modifier.testTag("connect_upload_video_button")
+                            )
+                        }
+
+                        if (selectedVideoLabel.isNotBlank()) {
+                            AttachmentPill(
+                                icon = Icons.Outlined.Videocam,
+                                label = selectedVideoLabel,
+                                onRemove = { selectedVideoLabel = "" }
+                            )
+                        }
+                    }
+
+                    // Submit Doubt Button
+                    GoldButton(
+                        onClick = {
+                            if (descriptionInput.isNotBlank()) {
+                                onPostDoubt(
+                                    selectedSubject,
+                                    topicInput.trim(),
+                                    descriptionInput.trim(),
+                                    selectedPhotoPreset,
+                                    selectedPhotoLocalPath,
+                                    selectedVideoLabel
+                                )
+                                topicInput = ""
+                                descriptionInput = ""
+                                selectedPhotoPreset = ""
+                                selectedPhotoLocalPath = ""
+                                selectedVideoLabel = ""
+                            }
+                        },
+                        cornerRadius = 16.dp,
+                        minHeight = 48.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("connect_post_doubt_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.connect_post_doubt),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Recent Doubts Posted by User
+            if (myDoubts.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.connect_your_doubts_header),
+                    color = colors.textSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                myDoubts.forEach { doubt ->
+                    DoubtFeedCard(
+                        doubt = doubt,
+                        solutions = solutionsByDoubt[doubt.id].orEmpty(),
+                        currentUserId = currentUserId,
+                        onToggleSolved = { onToggleDoubtSolved(doubt.id, !doubt.solved) },
+                        onDeleteDoubt = { onDeleteDoubt(doubt.id) },
+                        onAddSolution = { text -> onAddSolution(doubt.id, text) },
+                        onDeleteSolution = onDeleteSolution
+                    )
+                }
+            }
+        } else {
+            // =============================================================
+            // SOLVE DOUBT FEED
+            // =============================================================
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val subjects = listOf("All") + StudyDoubtDoc.SUBJECTS
+                    subjects.forEach { subj ->
+                        val active = subjectFilter == subj
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) colors.gold else colors.cardSurface)
+                                .border(
+                                    1.dp,
+                                    if (active) colors.gold else colors.cardBorder,
+                                    RoundedCornerShape(50)
+                                )
+                                .clickable { subjectFilter = subj }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = subj,
+                                color = if (active) colors.textOnGold else colors.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        DoubtStatusFilter.OPEN to stringResource(R.string.connect_filter_open),
+                        DoubtStatusFilter.ALL to stringResource(R.string.connect_filter_all),
+                        DoubtStatusFilter.SOLVED to stringResource(R.string.connect_filter_solved)
+                    ).forEach { (filter, label) ->
+                        val active = statusFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) colors.goldBadgeFill else colors.buttonSurface)
+                                .border(
+                                    1.dp,
+                                    if (active) colors.goldBadgeBorder else colors.buttonBorder,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { statusFilter = filter }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) colors.brandDeep else colors.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (filteredSolveDoubts.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.cardSurface,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(colors.goldBadgeFill),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Forum,
+                                contentDescription = null,
+                                tint = colors.gold,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.connect_empty_solve_title),
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(R.string.connect_empty_solve_subtitle),
+                            color = colors.textSecondary,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            } else {
+                filteredSolveDoubts.forEach { doubt ->
+                    DoubtFeedCard(
+                        doubt = doubt,
+                        solutions = solutionsByDoubt[doubt.id].orEmpty(),
+                        currentUserId = currentUserId,
+                        onToggleSolved = { onToggleDoubtSolved(doubt.id, !doubt.solved) },
+                        onDeleteDoubt = { onDeleteDoubt(doubt.id) },
+                        onAddSolution = { text -> onAddSolution(doubt.id, text) },
+                        onDeleteSolution = onDeleteSolution
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectModeButton(
+    title: String,
+    subtitle: String,
+    symbol: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorStudyThemeTokens.colors
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = if (active) colors.gold else colors.cardSurface,
+        border = BorderStroke(1.dp, if (active) colors.gold else colors.cardBorder),
+        shadowElevation = if (active) 3.dp else 1.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = if (active) colors.textOnGold else colors.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = if (active) colors.textOnGold.copy(alpha = 0.88f) else colors.textSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = symbol,
+                color = if (active) colors.textOnGold else colors.gold,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmallAttachmentButton(
+    label: String,
+    isPrimary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorStudyThemeTokens.colors
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isPrimary) colors.goldBadgeFill else colors.cardSurface)
+            .border(
+                1.dp,
+                if (isPrimary) colors.goldBadgeBorder else colors.cardBorder,
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (isPrimary) colors.brandDeep else colors.textBody,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun AttachmentPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onRemove: (() -> Unit)? = null
+) {
+    val colors = NoorStudyThemeTokens.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.cardSurface)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.gold,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                color = colors.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (onRemove != null) {
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_close),
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalPhotoPreview(
+    path: String,
+    onRemove: (() -> Unit)? = null
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val bitmap = remember(path) {
+        runCatching {
+            val file = File(path)
+            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+        }.getOrNull()
+    }
+    if (bitmap != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = stringResource(R.string.connect_photo_label),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (onRemove != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(colors.textPrimary.copy(alpha = 0.72f))
+                        .clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_close),
+                        tint = colors.textOnGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DoubtFeedCard(
+    doubt: StudyDoubtDoc,
+    solutions: List<DoubtSolutionDoc>,
+    currentUserId: String,
+    onToggleSolved: () -> Unit,
+    onDeleteDoubt: () -> Unit,
+    onAddSolution: (String) -> Unit,
+    onDeleteSolution: (String) -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val isOwner = doubt.authorId == currentUserId
+    var replyText by remember(doubt.id) { mutableStateOf("") }
+    var showReplyComposer by remember(doubt.id) { mutableStateOf(false) }
+
+    val timeLabel = remember(doubt.createdAt) {
+        val date = doubt.createdAt?.toDate() ?: Date()
+        SimpleDateFormat("d MMM, h:mm a", Locale.US).format(date)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = colors.cardSurface,
+        border = BorderStroke(1.dp, colors.cardBorder),
+        shadowElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Top badges: Subject + Solved Status + Owner Delete
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.goldBadgeFill)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = doubt.subject,
+                            color = colors.brandDeep,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (doubt.solved) colors.checkFill else colors.amberSurface)
+                            .border(
+                                1.dp,
+                                if (doubt.solved) colors.emerald.copy(alpha = 0.35f) else colors.amberBorder,
+                                RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (doubt.solved) {
+                                stringResource(R.string.connect_badge_solved)
+                            } else {
+                                stringResource(R.string.connect_badge_open)
+                            },
+                            color = if (doubt.solved) colors.emerald else colors.amber,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (isOwner) {
+                    IconButton(
+                        onClick = onDeleteDoubt,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = stringResource(R.string.cd_delete_note),
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (doubt.topic.isNotBlank()) {
+                Text(
+                    text = doubt.topic,
+                    color = colors.textPrimary,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Text(
+                text = doubt.description,
+                color = colors.textBody,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp
+            )
+
+            if (doubt.photoLocalPath.isNotBlank()) {
+                LocalPhotoPreview(path = doubt.photoLocalPath)
+            }
+            if (doubt.photoPreset.isNotBlank()) {
+                AttachmentPill(
+                    icon = Icons.Outlined.Image,
+                    label = "Diagram: ${doubt.photoPreset}"
+                )
+            }
+            if (doubt.videoLabel.isNotBlank()) {
+                AttachmentPill(
+                    icon = Icons.Outlined.Videocam,
+                    label = doubt.videoLabel
+                )
+            }
+
+            // Author & Timestamp + Action Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${doubt.authorName} • $timeLabel",
+                    color = colors.textMuted,
+                    fontSize = 11.5.sp
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isOwner) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (doubt.solved) colors.buttonSurface else colors.checkFill)
+                                .clickable(onClick = onToggleSolved)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (doubt.solved) {
+                                    stringResource(R.string.connect_reopen)
+                                } else {
+                                    stringResource(R.string.connect_mark_solved)
+                                },
+                                color = if (doubt.solved) colors.textSecondary else colors.emerald,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.goldBadgeFill)
+                            .clickable { showReplyComposer = !showReplyComposer }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (solutions.isEmpty()) {
+                                stringResource(R.string.connect_write_solution)
+                            } else {
+                                stringResource(R.string.connect_solutions_count, solutions.size)
+                            },
+                            color = colors.brandDeep,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Solutions Thread
+            if (solutions.isNotEmpty()) {
+                HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    solutions.forEach { sol ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.deepInset)
+                                .border(1.dp, colors.insetBorder, RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CheckCircle,
+                                        contentDescription = null,
+                                        tint = colors.emerald,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = sol.authorName,
+                                        color = colors.textPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = sol.text,
+                                    color = colors.textBody,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp
+                                )
+                            }
+                            if (sol.authorId == currentUserId) {
+                                IconButton(
+                                    onClick = { onDeleteSolution(sol.id) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = stringResource(R.string.cd_delete_note),
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Inline Solution Composer
+            if (showReplyComposer) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EmeraldTextField(
+                        value = replyText,
+                        onValueChange = { replyText = it },
+                        placeholder = stringResource(R.string.connect_solution_placeholder),
+                        singleLine = false,
+                        maxLines = 3,
+                        cornerRadius = 14.dp,
+                        minHeight = 44.dp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GoldButton(
+                        onClick = {
+                            if (replyText.isNotBlank()) {
+                                onAddSolution(replyText.trim())
+                                replyText = ""
+                                showReplyComposer = false
+                            }
+                        },
+                        cornerRadius = 14.dp,
+                        minHeight = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = stringResource(R.string.connect_post_solution),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun copyPickedPhotoToCache(context: Context, uri: Uri): String? = runCatching {
+    val input = context.contentResolver.openInputStream(uri) ?: return null
+    val rawBitmap = input.use { BitmapFactory.decodeStream(it) } ?: return null
+    val dir = File(context.filesDir, "doubt_photos").apply { mkdirs() }
+    val outFile = File(dir, "doubt_${UUID.randomUUID()}.jpg")
+    FileOutputStream(outFile).use { fos ->
+        rawBitmap.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+    }
+    outFile.absolutePath
+}.getOrNull()
+
+private fun resolveDisplayName(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else {
+                null
+            }
+        }
+}.getOrNull()

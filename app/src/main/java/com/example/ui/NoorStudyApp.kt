@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,11 +32,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +46,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,33 +58,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.DailyStudyGoalDoc
 import com.example.data.NoteCategoryDoc
 import com.example.data.TodoTaskDoc
 import com.example.ui.screens.AiChatDialog
+import com.example.ui.screens.ConnectScreen
+import com.example.ui.screens.HomeWorkspaceScreen
 import com.example.ui.screens.NotepadScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StudyBellScreen
-import com.example.ui.screens.TimerScreen
 import com.example.ui.theme.NoorStudyThemeTokens
 import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
+
+private enum class HomeToolPanel {
+    CALENDAR,
+    NOTES,
+    GOAL_STREAK
+}
 
 @Composable
 fun NoorStudyApp(
@@ -123,6 +127,18 @@ fun NoorStudyApp(
     onAddDailyStudyGoal: (String) -> Unit,
     onToggleDailyStudyGoal: (DailyStudyGoalDoc) -> Unit,
     onDeleteDailyStudyGoal: (String) -> Unit,
+    onPostDoubt: (
+        subject: String,
+        topic: String,
+        description: String,
+        photoPreset: String,
+        photoLocalPath: String,
+        videoLabel: String
+    ) -> Unit,
+    onToggleDoubtSolved: (doubtId: String, solved: Boolean) -> Unit,
+    onDeleteDoubt: (String) -> Unit,
+    onAddDoubtSolution: (doubtId: String, text: String) -> Unit,
+    onDeleteDoubtSolution: (String) -> Unit,
     onSendAiMessage: (String) -> Unit,
     onGenerateAiImage: (String) -> Unit,
     onNewAiChat: () -> Unit,
@@ -136,6 +152,7 @@ fun NoorStudyApp(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showAiChat by rememberSaveable { mutableStateOf(false) }
+    var activeToolPanel by rememberSaveable { mutableStateOf<HomeToolPanel?>(null) }
 
     LaunchedEffect(messages) {
         messages.collect { resId ->
@@ -147,47 +164,56 @@ fun NoorStudyApp(
         }
     }
 
-    BackHandler(enabled = showAiChat || uiState.activeTab != NoorTab.TIMER) {
-        if (showAiChat) {
-            showAiChat = false
-        } else {
-            onSelectTab(NoorTab.TIMER)
+    BackHandler(enabled = showAiChat || activeToolPanel != null || uiState.activeTab != NoorTab.HOME) {
+        when {
+            showAiChat -> showAiChat = false
+            activeToolPanel != null -> activeToolPanel = null
+            else -> onSelectTab(NoorTab.HOME)
         }
+    }
+
+    val topBarTitle = when (uiState.activeTab) {
+        NoorTab.HOME -> stringResource(R.string.nav_home)
+        NoorTab.CONNECT -> stringResource(R.string.nav_connect)
+        NoorTab.PROFILE -> stringResource(R.string.nav_profile)
+    }
+
+    val completedGoalsToday = remember(uiState.dailyStudyGoals, uiState.todayDateKey) {
+        uiState.dailyStudyGoals.count { it.completedDateKey == uiState.todayDateKey }
     }
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(colors.canvasTop, colors.canvasBottom)
-                )
-            ),
-        containerColor = Color.Transparent,
+            .background(colors.canvasTop),
+        containerColor = colors.canvasTop,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            NoorStudyHeader(
-                dateText = uiState.headerDateText,
+            CleanWorkspaceHeader(
+                pageTitle = topBarTitle,
                 userName = uiState.userName,
+                isGuest = uiState.isGuest,
                 currentStreak = uiState.streakStats.currentStreak,
-                isProfileActive = uiState.activeTab == NoorTab.PROFILE,
-                onClickStreakBadge = { onSelectTab(NoorTab.BELL) },
-                onClickProfile = { onSelectTab(NoorTab.PROFILE) }
+                onClickStreakBadge = { activeToolPanel = HomeToolPanel.GOAL_STREAK },
+                onClickAccount = { onSelectTab(NoorTab.PROFILE) }
             )
         },
         bottomBar = {
-            NoorStudyBottomNav(
+            CleanWorkspaceBottomNav(
                 activeTab = uiState.activeTab,
-                onSelectTab = onSelectTab
+                onSelectTab = { tab ->
+                    activeToolPanel = null
+                    onSelectTab(tab)
+                }
             )
         },
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = colors.cardSurface,
-                    contentColor = colors.textPrimary,
-                    actionColor = colors.gold
+                    containerColor = colors.textPrimary,
+                    contentColor = colors.textOnGold,
+                    actionColor = colors.amberBright
                 )
             }
         }
@@ -202,18 +228,18 @@ fun NoorStudyApp(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 520.dp)
+                    .widthIn(max = 560.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
             ) {
                 if (!uiState.syncError.isNullOrBlank()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp)
+                            .padding(bottom = 14.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(colors.danger.copy(alpha = 0.14f))
-                            .border(1.dp, colors.danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .background(colors.danger.copy(alpha = 0.08f))
+                            .border(1.dp, colors.danger.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                             .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 6.dp)
                             .testTag("sync_error_banner"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -242,62 +268,45 @@ fun NoorStudyApp(
                 AnimatedContent(
                     targetState = uiState.activeTab,
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(220)) +
-                            slideInVertically(animationSpec = tween(220)) { 10 })
-                            .togetherWith(fadeOut(animationSpec = tween(140)))
+                        (fadeIn(animationSpec = tween(200)) +
+                            slideInVertically(animationSpec = tween(200)) { 10 })
+                            .togetherWith(fadeOut(animationSpec = tween(130)))
                     },
-                    label = "tab_content"
+                    label = "workspace_tab_content"
                 ) { tab ->
                     when (tab) {
-                        NoorTab.TIMER -> TimerScreen(
-                            userName = uiState.userName,
+                        NoorTab.HOME -> HomeWorkspaceScreen(
+                            todayDateText = uiState.headerDateText,
+                            todayDateKey = uiState.todayDateKey,
+                            hijriDayOffset = uiState.hijriDayOffset,
+                            notesCount = uiState.notes.size,
+                            completedGoalsCount = completedGoalsToday,
+                            totalGoalsCount = uiState.dailyStudyGoals.size,
+                            currentStreak = uiState.streakStats.currentStreak,
+                            isCheckedInToday = uiState.streakStats.isTappedToday,
                             eventName = uiState.eventName,
                             eventDateIso = uiState.eventDateIso,
                             countdown = uiState.countdown,
                             otherEvents = uiState.otherEvents,
-                            onOpenAiChat = { showAiChat = true },
+                            onOpenAiHelper = { showAiChat = true },
+                            onOpenCalendar = { activeToolPanel = HomeToolPanel.CALENDAR },
+                            onOpenNotes = { activeToolPanel = HomeToolPanel.NOTES },
+                            onOpenGoalStreak = { activeToolPanel = HomeToolPanel.GOAL_STREAK },
+                            onQuickCheckIn = onRingStudyBell,
                             onUpdateMainCountdown = onUpdateMainCountdown,
                             onAddEvent = onAddCountdownEvent,
                             onDeleteEvent = onDeleteCountdownEvent
                         )
 
-                        NoorTab.PLANNER -> PlannerScreen(
-                            todayDateKey = uiState.todayDateKey,
-                            hijriDayOffset = uiState.hijriDayOffset,
-                            allTasks = uiState.todoTasks,
-                            onChangeHijriDayOffset = onChangeHijriDayOffset,
-                            onSaveTask = onSaveTodoTask,
-                            onToggleTaskCompleted = onToggleTodoTaskCompleted,
-                            onDeleteTask = onDeleteTodoTask
-                        )
-
-                        NoorTab.BELL -> StudyBellScreen(
-                            todayDateKey = uiState.todayDateKey,
-                            dailyGoals = uiState.dailyStudyGoals,
-                            currentStreak = uiState.streakStats.currentStreak,
-                            bestStreak = uiState.streakStats.bestStreak,
-                            totalDays = uiState.streakStats.totalDays,
-                            isTappedToday = uiState.streakStats.isTappedToday,
-                            soundEnabled = uiState.soundEnabled,
-                            last7Days = uiState.streakStats.last7Days,
-                            onAddDailyGoal = onAddDailyStudyGoal,
-                            onToggleDailyGoal = onToggleDailyStudyGoal,
-                            onDeleteDailyGoal = onDeleteDailyStudyGoal,
-                            onRingStudyBell = onRingStudyBell,
-                            onToggleSound = onToggleSound
-                        )
-
-                        NoorTab.NOTES -> NotepadScreen(
-                            categories = uiState.categories,
-                            notes = uiState.notes,
-                            activeFilter = uiState.activeFilter,
-                            searchQuery = uiState.searchQuery,
-                            onSearchQueryChange = onSearchQueryChange,
-                            onSelectFilter = onSelectFilter,
-                            onAddCategory = onAddCategory,
-                            onDeleteCategory = onDeleteCategory,
-                            onSaveNote = onSaveNote,
-                            onDeleteNote = onDeleteNote
+                        NoorTab.CONNECT -> ConnectScreen(
+                            currentUserId = uiState.currentUserId,
+                            doubts = uiState.doubts,
+                            solutions = uiState.doubtSolutions,
+                            onPostDoubt = onPostDoubt,
+                            onToggleDoubtSolved = onToggleDoubtSolved,
+                            onDeleteDoubt = onDeleteDoubt,
+                            onAddSolution = onAddDoubtSolution,
+                            onDeleteSolution = onDeleteDoubtSolution
                         )
 
                         NoorTab.PROFILE -> ProfileScreen(
@@ -314,7 +323,61 @@ fun NoorStudyApp(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+        }
+    }
+
+    // Full-screen Clean Sheet Overlays for Calendar, Notes & PYQs, and Goal & Streak
+    activeToolPanel?.let { panel ->
+        val panelTitle = when (panel) {
+            HomeToolPanel.CALENDAR -> stringResource(R.string.block_calendar_title)
+            HomeToolPanel.NOTES -> stringResource(R.string.block_notes_title)
+            HomeToolPanel.GOAL_STREAK -> stringResource(R.string.block_goal_streak_title)
+        }
+        ToolPanelOverlay(
+            title = panelTitle,
+            onDismiss = { activeToolPanel = null }
+        ) {
+            when (panel) {
+                HomeToolPanel.CALENDAR -> PlannerScreen(
+                    todayDateKey = uiState.todayDateKey,
+                    hijriDayOffset = uiState.hijriDayOffset,
+                    allTasks = uiState.todoTasks,
+                    onChangeHijriDayOffset = onChangeHijriDayOffset,
+                    onSaveTask = onSaveTodoTask,
+                    onToggleTaskCompleted = onToggleTodoTaskCompleted,
+                    onDeleteTask = onDeleteTodoTask
+                )
+
+                HomeToolPanel.NOTES -> NotepadScreen(
+                    categories = uiState.categories,
+                    notes = uiState.notes,
+                    activeFilter = uiState.activeFilter,
+                    searchQuery = uiState.searchQuery,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onSelectFilter = onSelectFilter,
+                    onAddCategory = onAddCategory,
+                    onDeleteCategory = onDeleteCategory,
+                    onSaveNote = onSaveNote,
+                    onDeleteNote = onDeleteNote
+                )
+
+                HomeToolPanel.GOAL_STREAK -> StudyBellScreen(
+                    todayDateKey = uiState.todayDateKey,
+                    dailyGoals = uiState.dailyStudyGoals,
+                    currentStreak = uiState.streakStats.currentStreak,
+                    bestStreak = uiState.streakStats.bestStreak,
+                    totalDays = uiState.streakStats.totalDays,
+                    isTappedToday = uiState.streakStats.isTappedToday,
+                    soundEnabled = uiState.soundEnabled,
+                    last7Days = uiState.streakStats.last7Days,
+                    onAddDailyGoal = onAddDailyStudyGoal,
+                    onToggleDailyGoal = onToggleDailyStudyGoal,
+                    onDeleteDailyGoal = onDeleteDailyStudyGoal,
+                    onRingStudyBell = onRingStudyBell,
+                    onToggleSound = onToggleSound
+                )
             }
         }
     }
@@ -341,17 +404,103 @@ fun NoorStudyApp(
 }
 
 @Composable
-private fun NoorStudyHeader(
-    dateText: String,
-    userName: String,
-    currentStreak: Int,
-    isProfileActive: Boolean,
-    onClickStreakBadge: () -> Unit,
-    onClickProfile: () -> Unit
+private fun ToolPanelOverlay(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
-    val initialChar = remember(userName) {
-        userName.trim().firstOrNull()?.uppercase(Locale.US) ?: "N"
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = colors.canvasTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.barSurface)
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("tool_panel_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back_home),
+                            tint = colors.textPrimary
+                        )
+                    }
+                    Text(
+                        text = title,
+                        color = colors.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp)
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                    ) {
+                        content()
+                        Spacer(modifier = Modifier.height(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CleanWorkspaceHeader(
+    pageTitle: String,
+    userName: String,
+    isGuest: Boolean,
+    currentStreak: Int,
+    onClickStreakBadge: () -> Unit,
+    onClickAccount: () -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val initialChar = remember(userName, isGuest) {
+        if (isGuest && userName.equals("Student", ignoreCase = true)) {
+            "G"
+        } else {
+            userName.trim().firstOrNull()?.uppercase(Locale.US) ?: "N"
+        }
+    }
+    val accountLabel = if (isGuest && userName.equals("Student", ignoreCase = true)) {
+        stringResource(R.string.pill_guest_mode)
+    } else {
+        userName.trim().substringBefore(" ").ifEmpty { stringResource(R.string.pill_guest_mode) }
     }
 
     Column(
@@ -363,7 +512,7 @@ private fun NoorStudyHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -373,37 +522,51 @@ private fun NoorStudyHeader(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(12.dp)),
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(colors.goldBadgeFill)
+                        .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_noorstudy_brand_mark),
+                    Icon(
+                        imageVector = Icons.Outlined.MenuBook,
                         contentDescription = stringResource(R.string.cd_app_logo),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        tint = colors.goldBright,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
-                Column {
+                Text(
+                    text = pageTitle,
+                    color = colors.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("header_title")
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.buttonSurface)
+                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
                     Text(
-                        text = stringResource(R.string.app_name),
-                        color = colors.textPrimary,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("header_title")
-                    )
-                    Text(
-                        text = dateText,
+                        text = if (isGuest) {
+                            stringResource(R.string.pill_guest_mode)
+                        } else {
+                            stringResource(R.string.pill_cloud_synced)
+                        },
                         color = colors.textSecondary,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("header_date")
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
@@ -415,54 +578,58 @@ private fun NoorStudyHeader(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(colors.buttonSurface)
-                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                        .background(colors.amberSurface)
+                        .border(1.dp, colors.amberBorder, RoundedCornerShape(50))
                         .clickable(onClick = onClickStreakBadge)
-                        .defaultMinSize(minHeight = 40.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .defaultMinSize(minHeight = 36.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                         .testTag("header_streak_badge"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(text = "\uD83D\uDD25", fontSize = 14.sp)
+                    Text(text = "\uD83D\uDD25", fontSize = 12.5.sp)
                     Text(
-                        text = currentStreak.toString(),
-                        color = colors.goldBright,
-                        fontSize = 14.sp,
+                        text = "${currentStreak}d",
+                        color = colors.amber,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                // Top Header Profile Button -> opens Profile page
-                val openProfileCd = stringResource(R.string.cd_open_profile)
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onClickProfile)
-                        .semantics { contentDescription = openProfileCd }
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.buttonSurface)
+                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                        .clickable(onClick = onClickAccount)
+                        .defaultMinSize(minHeight = 36.dp)
+                        .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
                         .testTag("header_profile_button"),
-                    contentAlignment = Alignment.Center
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(22.dp)
                             .clip(CircleShape)
-                            .background(if (isProfileActive) colors.gold else colors.goldBadgeFill)
-                            .border(
-                                width = 1.5.dp,
-                                color = if (isProfileActive) colors.goldBright else colors.gold,
-                                shape = CircleShape
-                            ),
+                            .background(colors.gold),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = initialChar,
-                            color = if (isProfileActive) colors.textOnGold else colors.goldBright,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            color = colors.textOnGold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
+                    Text(
+                        text = accountLabel,
+                        color = colors.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -471,7 +638,7 @@ private fun NoorStudyHeader(
 }
 
 @Composable
-private fun NoorStudyBottomNav(
+private fun CleanWorkspaceBottomNav(
     activeTab: NoorTab,
     onSelectTab: (NoorTab) -> Unit
 ) {
@@ -486,45 +653,27 @@ private fun NoorStudyBottomNav(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BottomNavTab(
-                icon = Icons.Outlined.Schedule,
-                label = stringResource(R.string.nav_timer),
-                active = activeTab == NoorTab.TIMER,
-                onClick = { onSelectTab(NoorTab.TIMER) },
+                icon = Icons.Outlined.Home,
+                label = stringResource(R.string.nav_home),
+                active = activeTab == NoorTab.HOME,
+                onClick = { onSelectTab(NoorTab.HOME) },
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("nav_timer")
+                    .testTag("nav_home")
             )
             BottomNavTab(
-                icon = Icons.Outlined.CalendarMonth,
-                label = stringResource(R.string.nav_planner),
-                active = activeTab == NoorTab.PLANNER,
-                onClick = { onSelectTab(NoorTab.PLANNER) },
+                icon = Icons.Outlined.Forum,
+                label = stringResource(R.string.nav_connect),
+                active = activeTab == NoorTab.CONNECT,
+                onClick = { onSelectTab(NoorTab.CONNECT) },
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("nav_planner")
-            )
-            BottomNavTab(
-                icon = Icons.Outlined.Notifications,
-                label = stringResource(R.string.nav_bell),
-                active = activeTab == NoorTab.BELL,
-                onClick = { onSelectTab(NoorTab.BELL) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("nav_bell")
-            )
-            BottomNavTab(
-                icon = Icons.Outlined.EditNote,
-                label = stringResource(R.string.nav_notes),
-                active = activeTab == NoorTab.NOTES,
-                onClick = { onSelectTab(NoorTab.NOTES) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("nav_notes")
+                    .testTag("nav_connect")
             )
             BottomNavTab(
                 icon = Icons.Outlined.AccountCircle,
@@ -553,11 +702,11 @@ private fun BottomNavTab(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(pillColor)
             .clickable(onClick = onClick)
             .defaultMinSize(minHeight = 52.dp)
-            .padding(vertical = 7.dp, horizontal = 2.dp),
+            .padding(vertical = 7.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -565,11 +714,11 @@ private fun BottomNavTab(
             imageVector = icon,
             contentDescription = label,
             tint = contentColor,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(22.dp)
         )
         Text(
             text = label,
-            fontSize = 10.5.sp,
+            fontSize = 11.5.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1,

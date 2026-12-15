@@ -337,3 +337,64 @@ test("Owner can manage Planner todos, daily studyGoals, and hijriDayOffset while
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("studyGoals").get());
   await assertSucceeds(goalRef.delete());
 });
+
+test("Connect community doubts and solutions enforce auth, author ownership, and schema validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Unauthenticated cannot read or post doubts
+  await assertFails(unauthDb.collection("doubts").get());
+  await assertFails(unauthDb.collection("doubtSolutions").get());
+
+  // Alice posts a doubt
+  const doubtRef = aliceDb.collection("doubts").doc("doubt_1");
+  await assertSucceeds(
+    doubtRef.set({
+      authorId: ALICE_UID,
+      authorName: "Alice",
+      subject: "Physics",
+      topic: "Rotational Motion",
+      description: "How do we calculate moment of inertia of a hollow sphere?",
+      photoPreset: "Free Body Diagram",
+      photoLocalPath: "",
+      videoLabel: "",
+      solved: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob can read doubts and post a solution
+  await assertSucceeds(bobDb.collection("doubts").get());
+  const solRef = bobDb.collection("doubtSolutions").doc("sol_1");
+  await assertSucceeds(
+    solRef.set({
+      doubtId: "doubt_1",
+      authorId: BOB_UID,
+      authorName: "Bob",
+      text: "For a thin hollow sphere, I = (2/3) M R^2 about any diameter.",
+      createdAt: now,
+    })
+  );
+
+  // Bob cannot mark Alice's doubt solved or delete Alice's doubt
+  await assertFails(
+    bobDb.collection("doubts").doc("doubt_1").update({
+      solved: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("doubts").doc("doubt_1").delete());
+
+  // Alice can mark her own doubt solved and delete it; Bob can delete his own solution
+  await assertSucceeds(
+    doubtRef.update({
+      solved: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(solRef.delete());
+  await assertSucceeds(doubtRef.delete());
+});

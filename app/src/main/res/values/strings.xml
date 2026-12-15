@@ -205,4 +205,61 @@
     <string name="cd_toggle_goal">Toggle daily goal completion</string>
     <string name="cd_delete_goal">Delete daily goal</string>
     <string name="msg_goals_streak_unlocked">All daily goals done! Today\'s Study Streak locked!</string>
+
+    <!-- Clean Workspace 3-Tab Shell & Home Blocks -->
+    <string name="nav_home">Home</string>
+    <string name="nav_connect">Connect</string>
+    <string name="home_study_blocks_label">STUDY BLOCKS</string>
+    <string name="block_ai_title">AI Study Helper</string>
+    <string name="block_ai_subtitle">Doubt, PYQ &amp; notes help</string>
+    <string name="block_calendar_title">Calendar</string>
+    <string name="block_notes_title">Notes &amp; PYQs</string>
+    <string name="block_notes_subtitle">Subjects &amp; past papers</string>
+    <string name="block_notes_count_subtitle">%1$d notes • Subjects &amp; PYQs</string>
+    <string name="block_goal_streak_title">Goal &amp; Streak</string>
+    <string name="block_quick_checkin">+1 Check-In</string>
+    <string name="block_checked_in_done">✓ Checked In</string>
+    <string name="home_live_countdown_label">LIVE COUNTDOWN</string>
+    <string name="home_edit_timer">Edit Timer</string>
+    <string name="home_other_countdowns_label">OTHER COUNTDOWNS</string>
+    <string name="home_add_event_inline">+ Add Event</string>
+    <string name="event_ended_badge">Ended</string>
+    <string name="pill_guest_mode">Guest</string>
+    <string name="pill_cloud_synced">Synced</string>
+    <string name="cd_back_home">Back to Home</string>
+
+    <!-- Connect: Ask Doubt & Solve Doubt -->
+    <string name="connect_ask_doubt">Ask Doubt</string>
+    <string name="connect_ask_subtitle">Post with photo or video</string>
+    <string name="connect_solve_doubt">Solve Doubt</string>
+    <string name="connect_open_doubts_count">%1$d open doubts to help</string>
+    <string name="connect_ask_card_title">Ask a New Doubt</string>
+    <string name="connect_ask_card_subtitle">Pick a subject, attach a photo/diagram or short video clip, and post.</string>
+    <string name="connect_ask_mode_badge">Ask Mode</string>
+    <string name="connect_label_subject">Subject</string>
+    <string name="connect_label_topic">Topic / Chapter</string>
+    <string name="connect_topic_placeholder">e.g., Rotational Motion, Mole Concept…</string>
+    <string name="connect_desc_placeholder">Describe your doubt clearly — where are you getting stuck?</string>
+    <string name="connect_photo_label">Photo / Diagram</string>
+    <string name="connect_choose_photo">Choose Photo</string>
+    <string name="connect_diagram_preset">Diagram Preset</string>
+    <string name="connect_video_label">Short Video</string>
+    <string name="connect_upload_video">Upload Video</string>
+    <string name="connect_post_doubt">Post Doubt</string>
+    <string name="connect_your_doubts_header">YOUR RECENT DOUBTS</string>
+    <string name="connect_filter_open">Open</string>
+    <string name="connect_filter_all">All</string>
+    <string name="connect_filter_solved">Solved</string>
+    <string name="connect_badge_open">Open</string>
+    <string name="connect_badge_solved">Solved</string>
+    <string name="connect_mark_solved">Mark Solved</string>
+    <string name="connect_reopen">Reopen</string>
+    <string name="connect_write_solution">Solve</string>
+    <string name="connect_solutions_count">%1$d Solutions</string>
+    <string name="connect_solution_placeholder">Write a clear step-by-step solution…</string>
+    <string name="connect_post_solution">Post Solution</string>
+    <string name="connect_empty_solve_title">No doubts here yet</string>
+    <string name="connect_empty_solve_subtitle">Switch to Ask Doubt to post your first question or try another filter.</string>
+    <string name="msg_doubt_posted">Doubt posted to Connect!</string>
+    <string name="msg_solution_posted">Solution posted!</string>
 </resources>

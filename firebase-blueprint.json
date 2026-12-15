@@ -282,6 +282,56 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StudyDoubt": {
+      "title": "StudyDoubt",
+      "description": "Shared community study doubt posted in Connect with subject, topic, description, and optional media metadata.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "description": "Authenticated author UID." },
+        "authorName": { "type": "string", "description": "Author display name (1 to 60 characters)." },
+        "subject": { "type": "string", "description": "Subject: Physics, Chemistry, Math, or CS." },
+        "topic": { "type": "string", "description": "Topic or chapter (0 to 100 characters)." },
+        "description": { "type": "string", "description": "Detailed doubt description (1 to 2000 characters)." },
+        "photoPreset": { "type": "string", "description": "Optional diagram preset label (0 to 60 characters)." },
+        "photoLocalPath": { "type": "string", "description": "Optional local photo reference (0 to 300 characters)." },
+        "videoLabel": { "type": "string", "description": "Optional short video label (0 to 120 characters)." },
+        "solved": { "type": "boolean", "description": "Whether the author marked the doubt as solved." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "subject",
+        "topic",
+        "description",
+        "photoPreset",
+        "photoLocalPath",
+        "videoLabel",
+        "solved",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DoubtSolution": {
+      "title": "DoubtSolution",
+      "description": "Community solution reply linked to a StudyDoubt by doubtId.",
+      "type": "object",
+      "properties": {
+        "doubtId": { "type": "string", "description": "Target StudyDoubt document ID." },
+        "authorId": { "type": "string", "description": "Authenticated solver UID." },
+        "authorName": { "type": "string", "description": "Solver display name (1 to 60 characters)." },
+        "text": { "type": "string", "description": "Solution explanation (1 to 2000 characters)." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "doubtId",
+        "authorId",
+        "authorName",
+        "text",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -326,6 +376,18 @@
         "$ref": "#/entities/DailyStudyGoal"
       },
       "description": "User's private recurring daily study goals."
+    },
+    "/doubts/{doubtId}": {
+      "schema": {
+        "$ref": "#/entities/StudyDoubt"
+      },
+      "description": "Shared Connect community doubts posted by signed-in students."
+    },
+    "/doubtSolutions/{solutionId}": {
+      "schema": {
+        "$ref": "#/entities/DoubtSolution"
+      },
+      "description": "Shared Connect solutions replying to community doubts."
     }
   }
 }
