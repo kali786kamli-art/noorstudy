@@ -254,17 +254,27 @@ class NoorAiAssistant {
 
     fun restoreHistory(turns: List<Pair<Boolean, String>>) {
         history.clear()
-        val recent = turns.takeLast(12)
-        recent.forEach { (isFromUser, text) ->
+        // Build strictly alternating completed (user -> model) pairs so a failed turn
+        // never leaves a dangling user message or consecutive same-role turns in history.
+        val completedPairs = mutableListOf<Pair<String, String>>()
+        var pendingUser: String? = null
+        for ((isFromUser, rawText) in turns) {
+            val cleanText = rawText.trim()
+            if (cleanText.isEmpty()) continue
             if (isFromUser) {
-                history.add(content("user") { text(text) })
-            } else {
-                val safeJson = JSONObject().apply {
-                    put("reply", text)
-                    put("actionType", "NONE")
-                }.toString()
-                history.add(content("model") { text(safeJson) })
+                pendingUser = cleanText
+            } else if (pendingUser != null) {
+                completedPairs.add(pendingUser to cleanText)
+                pendingUser = null
             }
+        }
+        completedPairs.takeLast(6).forEach { (userText, modelText) ->
+            history.add(content("user") { text(userText) })
+            val safeJson = JSONObject().apply {
+                put("reply", modelText)
+                put("actionType", "NONE")
+            }.toString()
+            history.add(content("model") { text(safeJson) })
         }
     }
 

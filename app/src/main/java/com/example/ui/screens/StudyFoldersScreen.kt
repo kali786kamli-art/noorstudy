@@ -114,7 +114,9 @@ fun StudyFoldersScreen(
     var selectedFolderName by rememberSaveable { mutableStateOf(FILTER_ALL_FOLDERS) }
     var newFolderInput by rememberSaveable { mutableStateOf("") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showAddNoteDialog by remember { mutableStateOf(false) }
     var showAddLinkDialog by remember { mutableStateOf(false) }
+    var viewingNoteFile by remember { mutableStateOf<StudyFileDoc?>(null) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var openErrorNotice by remember { mutableStateOf<String?>(null) }
 
@@ -338,6 +340,16 @@ fun StudyFoldersScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FolderActionButton(
+                    icon = Icons.Outlined.Description,
+                    label = stringResource(R.string.folders_action_note),
+                    accentColor = colors.amber,
+                    accentBg = colors.amberSurface,
+                    onClick = { showAddNoteDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("folder_add_note_button")
+                )
+                FolderActionButton(
                     icon = Icons.Outlined.UploadFile,
                     label = stringResource(R.string.folders_action_pdf_doc),
                     accentColor = Color(0xFFBE185D),
@@ -480,15 +492,20 @@ fun StudyFoldersScreen(
                             item = item,
                             onOpen = {
                                 val imagePath = item.localPath.ifBlank { item.uriOrUrl }
-                                if (item.fileType == StudyFileDoc.TYPE_IMAGE &&
-                                    imagePath.isNotBlank() &&
-                                    File(imagePath).exists()
-                                ) {
-                                    previewImagePath = imagePath
-                                } else {
-                                    val opened = openStudyFileExternal(context, item)
-                                    if (!opened) {
-                                        openErrorNotice = openFailText
+                                when {
+                                    item.uriOrUrl.startsWith(INLINE_NOTE_PREFIX) -> {
+                                        viewingNoteFile = item
+                                    }
+                                    item.fileType == StudyFileDoc.TYPE_IMAGE &&
+                                        imagePath.isNotBlank() &&
+                                        File(imagePath).exists() -> {
+                                        previewImagePath = imagePath
+                                    }
+                                    else -> {
+                                        val opened = openStudyFileExternal(context, item)
+                                        if (!opened) {
+                                            openErrorNotice = openFailText
+                                        }
                                     }
                                 }
                             },
@@ -498,6 +515,66 @@ fun StudyFoldersScreen(
                 }
             }
         }
+    }
+
+    if (showAddNoteDialog) {
+        AddFolderNoteDialog(
+            folders = folders,
+            initialFolderName = activeFolderName,
+            onDismiss = { showAddNoteDialog = false },
+            onConfirm = { folderName, title, body ->
+                onAddFile(
+                    folderName,
+                    title,
+                    StudyFileDoc.TYPE_DOC,
+                    "$INLINE_NOTE_PREFIX$body",
+                    ""
+                )
+                showAddNoteDialog = false
+            }
+        )
+    }
+
+    val activeNote = viewingNoteFile
+    if (activeNote != null) {
+        AlertDialog(
+            onDismissRequest = { viewingNoteFile = null },
+            containerColor = colors.cardSurface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textBody,
+            title = {
+                Column {
+                    Text(
+                        text = activeNote.title,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        text = activeNote.folderName,
+                        color = colors.gold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = activeNote.uriOrUrl.removePrefix(INLINE_NOTE_PREFIX),
+                    color = colors.textBody,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewingNoteFile = null }) {
+                    Text(
+                        text = stringResource(R.string.cd_close),
+                        color = colors.gold,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
     }
 
     if (showAddLinkDialog) {
@@ -741,6 +818,14 @@ private fun StudyFileRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            } else if (item.uriOrUrl.startsWith(INLINE_NOTE_PREFIX)) {
+                Text(
+                    text = item.uriOrUrl.removePrefix(INLINE_NOTE_PREFIX).replace('\n', ' '),
+                    color = colors.textMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -772,6 +857,117 @@ private fun StudyFileRow(
             )
         }
     }
+}
+
+private const val INLINE_NOTE_PREFIX = "note://"
+
+@Composable
+private fun AddFolderNoteDialog(
+    folders: List<StudyFolderDoc>,
+    initialFolderName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (folderName: String, title: String, body: String) -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var chosenFolderName by remember {
+        mutableStateOf(
+            folders.firstOrNull { it.name.equals(initialFolderName, ignoreCase = true) }?.name
+                ?: folders.firstOrNull()?.name
+                ?: StudyFileDoc.DEFAULT_FOLDER
+        )
+    }
+    val canSave = title.isNotBlank() && body.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardSurface,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        title = {
+            Text(
+                text = stringResource(R.string.dialog_add_folder_note_title),
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EmeraldTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = stringResource(R.string.placeholder_folder_note_title),
+                    modifier = Modifier.testTag("dialog_folder_note_title_input")
+                )
+                EmeraldTextField(
+                    value = body,
+                    onValueChange = { body = it },
+                    placeholder = stringResource(R.string.placeholder_folder_note_body),
+                    singleLine = false,
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.testTag("dialog_folder_note_body_input")
+                )
+                if (folders.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        folders.forEach { folder ->
+                            val selected = folder.name.equals(chosenFolderName, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) colors.gold else colors.deepInset)
+                                    .border(
+                                        1.dp,
+                                        if (selected) colors.goldBright else colors.insetBorder,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { chosenFolderName = folder.name }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = folder.name,
+                                    color = if (selected) colors.textOnGold else colors.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (canSave) {
+                        onConfirm(chosenFolderName, title.trim(), body.trim())
+                    }
+                },
+                enabled = canSave,
+                modifier = Modifier.testTag("dialog_folder_note_save_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.btn_save),
+                    color = if (canSave) colors.gold else colors.textMuted,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(R.string.action_cancel),
+                    color = colors.textSecondary
+                )
+            }
+        }
+    )
 }
 
 @Composable

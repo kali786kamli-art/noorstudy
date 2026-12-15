@@ -21,13 +21,17 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,8 +77,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.ai.AiMentorMode
 import com.example.ai.EnglishPracticeLevel
@@ -113,6 +115,7 @@ fun NoorStudyApp(
     onAddCountdownEvent: (name: String, dateIsoLocal: String) -> Unit,
     onDeleteCountdownEvent: (String) -> Unit,
     onRingStudyBell: () -> Unit,
+    onQuickCompleteNextGoal: () -> Unit,
     onToggleSound: () -> Unit,
     onSetSoundEnabled: (Boolean) -> Unit,
     onSaveProfile: (
@@ -228,6 +231,7 @@ fun NoorStudyApp(
         uiState.dailyStudyGoals.count { it.completedDateKey == uiState.todayDateKey }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -327,6 +331,7 @@ fun NoorStudyApp(
                             hijriDayOffset = uiState.hijriDayOffset,
                             todoTasksCount = uiState.todoTasks.size,
                             notesCount = uiState.notes.size,
+                            studyFoldersCount = uiState.studyFolders.size,
                             studyFilesCount = uiState.studyFiles.size,
                             completedGoalsCount = completedGoalsToday,
                             totalGoalsCount = uiState.dailyStudyGoals.size,
@@ -341,7 +346,7 @@ fun NoorStudyApp(
                             onOpenNotes = { activeToolPanel = HomeToolPanel.NOTES },
                             onOpenGoalStreak = { activeToolPanel = HomeToolPanel.GOAL_STREAK },
                             onOpenStudyFolders = { activeToolPanel = HomeToolPanel.STUDY_FOLDERS },
-                            onQuickCheckIn = onRingStudyBell,
+                            onQuickCompleteNextGoal = onQuickCompleteNextGoal,
                             onUpdateMainCountdown = onUpdateMainCountdown,
                             onAddEvent = onAddCountdownEvent,
                             onDeleteEvent = onDeleteCountdownEvent
@@ -503,6 +508,7 @@ fun NoorStudyApp(
             onDismiss = { showAiChat = false }
         )
     }
+    }
 }
 
 @Composable
@@ -641,24 +647,16 @@ private fun ToolPanelOverlay(
     content: @Composable () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = colors.canvasTop
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = colors.canvasTop
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
-            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -706,7 +704,6 @@ private fun ToolPanelOverlay(
                         Spacer(modifier = Modifier.height(20.dp))
                     }
                 }
-            }
         }
     }
 }

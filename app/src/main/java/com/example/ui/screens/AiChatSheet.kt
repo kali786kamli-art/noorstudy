@@ -4,9 +4,13 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -21,19 +25,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -157,25 +164,151 @@ fun AiChatDialog(
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var voiceNotice by remember { mutableStateOf<String?>(null) }
     var lastSpokenMessageId by remember { mutableStateOf<String?>(null) }
+    var speakingMessageId by remember { mutableStateOf<String?>(null) }
+    var pendingSpeakRequest by remember { mutableStateOf<Pair<String, String>?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
+    var ttsInitFailed by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val listState = rememberLazyListState()
 
     val isEnglishMode = mentorMode == AiMentorMode.SPOKEN_ENGLISH
+    val ttsUnavailableText = stringResource(R.string.ai_tts_unavailable)
 
-    // Zero-permission Text-to-Speech engine for Spoken English & reply playback
+    fun sanitizeForSpeech(rawText: String): String = rawText
+        .replace(Regex("""https?://\S+"""), "")
+        .replace(Regex("""[*_`#•]+"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .take(800)
+
+    fun stopSpeaking() {
+        runCatching { ttsEngine?.stop() }
+        speakingMessageId = null
+        pendingSpeakRequest = null
+    }
+
+    fun speakOutLoud(messageId: String, rawText: String, userTriggered: Boolean = false) {
+        if (speakingMessageId == messageId) {
+            stopSpeaking()
+            return
+        }
+        val clean = sanitizeForSpeech(rawText)
+        if (clean.isBlank()) return
+        if (ttsInitFailed) {
+            if (userTriggered) {
+                voiceNotice = ttsUnavailableText
+            }
+            return
+        }
+        val engine = ttsEngine
+        if (engine == null || !ttsReady) {
+            pendingSpeakRequest = messageId to clean
+            return
+        }
+        speakingMessageId = messageId
+        val result = runCatching {
+            engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, messageId)
+        }.getOrDefault(TextToSpeech.ERROR)
+        if (result == TextToSpeech.ERROR) {
+            speakingMessageId = null
+            if (userTriggered) {
+                voiceNotice = ttsUnavailableText
+            }
+        }
+    }
+
+    // Zero-permission Text-to-Speech engine for Spoken English & AI voice replies
     DisposableEffect(context) {
         var engine: TextToSpeech? = null
         engine = runCatching {
             TextToSpeech(context.applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    runCatching {
-                        engine?.language = Locale.US
-                        engine?.setSpeechRate(0.96f)
-                        ttsReady = true
+                mainHandler.post {
+                    if (status == TextToSpeech.SUCCESS) {
+                        val activeEngine = engine
+                        if (activeEngine != null) {
+                            runCatching {
+                                activeEngine.setAudioAttributes(
+                                    AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                        .build()
+                                )
+                                val preferredLocales = listOf(
+                                    Locale("en", "IN"),
+                                    Locale.US,
+                                    Locale.UK,
+                                    Locale.ENGLISH,
+                                    Locale.getDefault()
+                                )
+                                for (loc in preferredLocales) {
+                                    val availability = activeEngine.isLanguageAvailable(loc)
+                                    if (availability >= TextToSpeech.LANG_AVAILABLE) {
+                                        activeEngine.language = loc
+                                        break
+                                    }
+                                }
+                                activeEngine.setSpeechRate(0.95f)
+                                activeEngine.setPitch(1.0f)
+                                activeEngine.setOnUtteranceProgressListener(
+                                    object : UtteranceProgressListener() {
+                                        override fun onStart(utteranceId: String?) {
+                                            mainHandler.post {
+                                                speakingMessageId = utteranceId
+                                            }
+                                        }
+
+                                        override fun onDone(utteranceId: String?) {
+                                            mainHandler.post {
+                                                if (speakingMessageId == utteranceId) {
+                                                    speakingMessageId = null
+                                                }
+                                            }
+                                        }
+
+                                        @Deprecated("Deprecated in Java")
+                                        override fun onError(utteranceId: String?) {
+                                            mainHandler.post {
+                                                if (speakingMessageId == utteranceId) {
+                                                    speakingMessageId = null
+                                                }
+                                            }
+                                        }
+
+                                        override fun onError(utteranceId: String?, errorCode: Int) {
+                                            mainHandler.post {
+                                                if (speakingMessageId == utteranceId) {
+                                                    speakingMessageId = null
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                                ttsReady = true
+                                ttsInitFailed = false
+                                val queued = pendingSpeakRequest
+                                if (queued != null) {
+                                    pendingSpeakRequest = null
+                                    speakingMessageId = queued.first
+                                    activeEngine.speak(
+                                        queued.second,
+                                        TextToSpeech.QUEUE_FLUSH,
+                                        null,
+                                        queued.first
+                                    )
+                                }
+                            }.onFailure {
+                                ttsInitFailed = true
+                            }
+                        }
+                    } else {
+                        ttsReady = false
+                        ttsInitFailed = true
                     }
                 }
             }
+        }.onFailure {
+            ttsInitFailed = true
         }.getOrNull()
         ttsEngine = engine
         onDispose {
@@ -185,38 +318,22 @@ fun AiChatDialog(
             }
             ttsEngine = null
             ttsReady = false
+            speakingMessageId = null
+            pendingSpeakRequest = null
         }
     }
 
-    fun speakOutLoud(rawText: String) {
-        val engine = ttsEngine ?: return
-        if (!ttsReady) return
-        val clean = rawText
-            .replace(Regex("""https?://\S+"""), "")
-            .replace(Regex("""[*_`#•]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-            .take(700)
-        if (clean.isNotBlank()) {
-            runCatching {
-                engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "noor_ai_tts")
-            }
-        }
-    }
-
-    // Auto-speak newest AI reply when in Spoken English mode with Auto-Voice enabled
-    LaunchedEffect(messages.lastOrNull()?.id, isLoading, isEnglishMode, autoSpeakEnabled, ttsReady) {
+    // Auto-speak newest AI reply when Voice On is enabled
+    LaunchedEffect(messages.lastOrNull()?.id, isLoading, autoSpeakEnabled, ttsReady) {
         val latest = messages.lastOrNull()
         if (!isLoading &&
-            isEnglishMode &&
             autoSpeakEnabled &&
-            ttsReady &&
             latest != null &&
             !latest.isFromUser &&
             latest.id != lastSpokenMessageId
         ) {
             lastSpokenMessageId = latest.id
-            speakOutLoud(latest.text)
+            speakOutLoud(latest.id, latest.text, userTriggered = false)
         }
     }
 
@@ -275,55 +392,46 @@ fun AiChatDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = {
-            runCatching { ttsEngine?.stop() }
-            onDismiss()
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("ai_chat_dialog"),
+        color = colors.canvasTop
     ) {
-        Surface(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .testTag("ai_chat_dialog"),
-            color = colors.canvasTop
         ) {
-            Column(
+            // Full-Screen Header with edge-to-edge status bar fill, Back Button, History, New Chat, Delete Chat
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .background(colors.barSurface)
                     .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
+                    .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Full-Screen Header with Top Back Button, History, New Chat, Delete Chat
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.barSurface)
-                        .padding(start = 6.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                    IconButton(
+                        onClick = {
+                            stopSpeaking()
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("close_ai_chat_button")
                     ) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("close_ai_chat_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_back_home),
-                                tint = colors.textPrimary
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back_home),
+                            tint = colors.textPrimary
+                        )
+                    }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
@@ -457,14 +565,14 @@ fun AiChatDialog(
                             )
                         }
 
-                        if (isEnglishMode) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            if (isEnglishMode) {
                                 EnglishPracticeLevel.entries.forEach { level ->
                                     val selected = englishLevel == level
                                     val label = when (level) {
@@ -494,49 +602,51 @@ fun AiChatDialog(
                                         )
                                     }
                                 }
+                            }
 
-                                // Auto-Voice Playback Toggle Pill
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(if (autoSpeakEnabled) colors.goldBadgeFill else colors.deepInset)
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (autoSpeakEnabled) colors.goldBadgeBorder else colors.insetBorder,
-                                            shape = RoundedCornerShape(50)
-                                        )
-                                        .clickable {
-                                            autoSpeakEnabled = !autoSpeakEnabled
-                                            if (!autoSpeakEnabled) {
-                                                runCatching { ttsEngine?.stop() }
-                                            }
+                            // Auto-Voice Playback Toggle Pill (available in both General Study & Spoken English)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (autoSpeakEnabled) colors.goldBadgeFill else colors.deepInset)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (autoSpeakEnabled) colors.goldBadgeBorder else colors.insetBorder,
+                                        shape = RoundedCornerShape(50)
+                                    )
+                                    .clickable {
+                                        autoSpeakEnabled = !autoSpeakEnabled
+                                        if (!autoSpeakEnabled) {
+                                            stopSpeaking()
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        .testTag("ai_auto_voice_toggle"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (autoSpeakEnabled) {
-                                            Icons.AutoMirrored.Outlined.VolumeUp
-                                        } else {
-                                            Icons.AutoMirrored.Outlined.VolumeOff
-                                        },
-                                        contentDescription = stringResource(R.string.cd_ai_auto_voice),
-                                        tint = if (autoSpeakEnabled) colors.gold else colors.textSecondary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = if (autoSpeakEnabled) {
-                                            stringResource(R.string.ai_voice_on)
-                                        } else {
-                                            stringResource(R.string.ai_voice_off)
-                                        },
-                                        color = if (autoSpeakEnabled) colors.goldBright else colors.textSecondary,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("ai_auto_voice_toggle"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (autoSpeakEnabled) {
+                                        Icons.AutoMirrored.Outlined.VolumeUp
+                                    } else {
+                                        Icons.AutoMirrored.Outlined.VolumeOff
+                                    },
+                                    contentDescription = stringResource(R.string.cd_ai_auto_voice),
+                                    tint = if (autoSpeakEnabled) colors.gold else colors.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (speakingMessageId != null) {
+                                        stringResource(R.string.ai_speaking_now)
+                                    } else if (autoSpeakEnabled) {
+                                        stringResource(R.string.ai_voice_on)
+                                    } else {
+                                        stringResource(R.string.ai_voice_off)
+                                    },
+                                    color = if (autoSpeakEnabled) colors.goldBright else colors.textSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -561,6 +671,7 @@ fun AiChatDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
                         )
                     } else {
                         // Messages List
@@ -589,7 +700,11 @@ fun AiChatDialog(
                                             isFromUser = false
                                         ),
                                         allowActions = false,
-                                        onSpeakMessage = { speakOutLoud(welcomeText) },
+                                        allowSpeak = true,
+                                        isSpeaking = speakingMessageId == "welcome",
+                                        onSpeakMessage = {
+                                            speakOutLoud("welcome", welcomeText, userTriggered = true)
+                                        },
                                         onViewTimer = onDismiss,
                                         onPreviewImage = {},
                                         onDeleteMessage = {}
@@ -600,7 +715,11 @@ fun AiChatDialog(
                                     AiMessageBubble(
                                         message = msg,
                                         allowActions = !isLoading,
-                                        onSpeakMessage = { speakOutLoud(msg.text) },
+                                        allowSpeak = !msg.isFromUser,
+                                        isSpeaking = speakingMessageId == msg.id,
+                                        onSpeakMessage = {
+                                            speakOutLoud(msg.id, msg.text, userTriggered = true)
+                                        },
                                         onViewTimer = onDismiss,
                                         onPreviewImage = { path -> previewImagePath = path },
                                         onDeleteMessage = { onDeleteMessage(msg.id) }
@@ -617,6 +736,8 @@ fun AiChatDialog(
                                             isFromUser = false
                                         ),
                                         allowActions = false,
+                                        allowSpeak = false,
+                                        isSpeaking = false,
                                         isStreaming = true,
                                         onSpeakMessage = {},
                                         onViewTimer = onDismiss,
@@ -819,11 +940,13 @@ fun AiChatDialog(
                         HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
 
                         // Input Bar with Image Mode (General), Voice Mic, Text Field, and Send
+                        // Padded cleanly above the Android navigation bar AND keyboard IME
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(colors.barSurface)
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -945,7 +1068,6 @@ fun AiChatDialog(
                         }
                     }
             }
-        }
     }
 
     val activePreview = previewImagePath
@@ -1182,6 +1304,8 @@ private fun AiModeSegmentPill(
 private fun AiMessageBubble(
     message: AiChatMessage,
     allowActions: Boolean,
+    allowSpeak: Boolean = !message.isFromUser,
+    isSpeaking: Boolean = false,
     isStreaming: Boolean = false,
     onSpeakMessage: () -> Unit,
     onViewTimer: () -> Unit,
@@ -1436,79 +1560,94 @@ private fun AiMessageBubble(
                 }
             }
 
-            if (allowActions && !message.isFromUser) {
+            if ((allowActions || allowSpeak) && !message.isFromUser) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onSpeakMessage)
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                            .testTag("ai_listen_${message.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                            contentDescription = stringResource(R.string.cd_listen_message),
-                            tint = colors.gold,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.ai_action_listen),
-                            color = colors.goldBright,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                clipboard.setText(AnnotatedString(message.text))
-                                copied = true
-                            }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            contentDescription = stringResource(R.string.cd_copy_message),
-                            tint = if (copied) colors.emerald else colors.textMuted,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        if (copied) {
+                    if (allowSpeak) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (isSpeaking) colors.goldBadgeFill else Color.Transparent
+                                )
+                                .clickable(onClick = onSpeakMessage)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("ai_listen_${message.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSpeaking) {
+                                    Icons.AutoMirrored.Outlined.VolumeOff
+                                } else {
+                                    Icons.AutoMirrored.Outlined.VolumeUp
+                                },
+                                contentDescription = stringResource(R.string.cd_listen_message),
+                                tint = if (isSpeaking) colors.danger else colors.gold,
+                                modifier = Modifier.size(15.dp)
+                            )
                             Text(
-                                text = stringResource(R.string.ai_copied),
-                                color = colors.emerald,
-                                fontSize = 11.sp,
+                                text = if (isSpeaking) {
+                                    stringResource(R.string.ai_action_stop_voice)
+                                } else {
+                                    stringResource(R.string.ai_action_listen)
+                                },
+                                color = if (isSpeaking) colors.danger else colors.goldBright,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    if (allowActions) {
+                        Spacer(modifier = Modifier.width(6.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onDeleteMessage)
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = stringResource(R.string.cd_delete_message),
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    clipboard.setText(AnnotatedString(message.text))
+                                    copied = true
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = stringResource(R.string.cd_copy_message),
+                                tint = if (copied) colors.emerald else colors.textMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            if (copied) {
+                                Text(
+                                    text = stringResource(R.string.ai_copied),
+                                    color = colors.emerald,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onDeleteMessage)
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = stringResource(R.string.cd_delete_message),
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }

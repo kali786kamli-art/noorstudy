@@ -423,6 +423,33 @@ class NoorStudyViewModel(
         }
     }
 
+    fun quickCompleteNextGoal() {
+        viewModelScope.launch {
+            val todayKey = formatDateKey(System.currentTimeMillis())
+            val goals = uiState.value.dailyStudyGoals
+            val nextGoal = goals.firstOrNull { it.completedDateKey != todayKey }
+            if (nextGoal == null) {
+                ringStudyBell()
+                return@launch
+            }
+            repository.setDailyStudyGoalCompletedDate(nextGoal.id, todayKey)
+                .onSuccess {
+                    val projected = goals.map { item ->
+                        if (item.id == nextGoal.id) item.copy(completedDateKey = todayKey) else item
+                    }
+                    val allDone = projected.all { it.completedDateKey == todayKey }
+                    if (allDone) {
+                        autoCompleteStreakIfAllGoalsDone(projected, todayKey)
+                    } else {
+                        emitMessage(R.string.msg_next_goal_completed)
+                    }
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to complete daily goal."
+                }
+        }
+    }
+
     fun toggleStudyCheckInDate(dateKey: String) {
         viewModelScope.launch {
             repository.toggleStudyCheckInDate(dateKey)

@@ -371,6 +371,7 @@ private fun NoorStudyRoot() {
             onAddCountdownEvent = viewModel::addCountdownEvent,
             onDeleteCountdownEvent = viewModel::deleteCountdownEvent,
             onRingStudyBell = viewModel::ringStudyBell,
+            onQuickCompleteNextGoal = viewModel::quickCompleteNextGoal,
             onToggleSound = viewModel::toggleSound,
             onSetSoundEnabled = viewModel::setSoundEnabled,
             onSaveProfile = viewModel::saveProfile,

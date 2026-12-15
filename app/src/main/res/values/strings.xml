@@ -154,6 +154,9 @@
     <string name="ai_voice_on">Voice On</string>
     <string name="ai_voice_off">Voice Off</string>
     <string name="ai_action_listen">Listen</string>
+    <string name="ai_action_stop_voice">Stop</string>
+    <string name="ai_speaking_now">Speaking…</string>
+    <string name="ai_tts_unavailable">Text-to-Speech voice is not available on this device. Install Google Speech Services in Play Store to enable voice replies.</string>
     <string name="ai_voice_prompt_english">Speak in English to practice…</string>
     <string name="ai_voice_prompt_general">Speak your study question…</string>
     <string name="ai_voice_unavailable">Voice input is not installed on this device. You can type your reply below.</string>
@@ -263,24 +266,30 @@
     <string name="msg_goals_streak_unlocked">All daily goals done! Today\'s Study Streak locked!</string>
 
     <!-- Home 5-Block Study Hub & Open Canvas Countdown -->
-    <string name="home_study_blocks_label">STUDY HUB</string>
+    <string name="home_study_blocks_label">STUDY WORKSPACE</string>
     <string name="block_ai_title">AI Mentor</string>
     <string name="block_ai_badge">General &amp; English</string>
-    <string name="block_ai_subtitle">Doubt help, quizzes &amp; spoken English voice</string>
+    <string name="block_ai_subtitle">Doubt help, quizzes &amp; spoken English levels with voice</string>
     <string name="block_todo_title">To-Do List</string>
     <string name="block_todo_badge">%1$d tasks</string>
-    <string name="block_todo_subtitle">Horizontal Gregorian &amp; Hijri daily tasks</string>
+    <string name="block_todo_subtitle">Horizontal Gregorian &amp; Hijri strip with daily tasks</string>
     <string name="block_calendar_title">Calendar</string>
     <string name="block_notes_title">Notes &amp; PYQs</string>
     <string name="block_notes_badge">%1$d items</string>
-    <string name="block_notes_subtitle">Organized notes &amp; past year exam papers</string>
+    <string name="block_notes_subtitle">Organized notes &amp; previous year exam questions</string>
     <string name="block_notes_count_subtitle">%1$d notes • Subjects &amp; PYQs</string>
     <string name="block_goal_streak_title">Goal &amp; Streak</string>
-    <string name="block_folders_title">Study Folders</string>
-    <string name="block_folders_subtitle">Organize PDFs, images, docs &amp; study links</string>
+    <string name="block_goal_streak_subtitle">Daily habits, auto-bell &amp; backdate check-in</string>
+    <string name="block_goal_done_badge">%1$d/%2$d done</string>
+    <string name="block_complete_next_goal">+ Complete Next Goal</string>
+    <string name="block_folders_title">Folders</string>
+    <string name="block_folders_subtitle">Create folders &amp; save notes, PDFs, and images</string>
+    <string name="block_folders_count_badge">%1$d folders</string>
+    <string name="block_folders_files_summary">%1$d folders • %2$d items</string>
     <string name="block_folders_badge">%1$d files</string>
     <string name="block_quick_checkin">+1 Check-In</string>
-    <string name="block_checked_in_done">✓ Checked In</string>
+    <string name="block_checked_in_done">✓ All Goals Done</string>
+    <string name="msg_next_goal_completed">Daily goal completed! Keep going!</string>
     <string name="home_live_countdown_label">LIVE COUNTDOWN</string>
     <string name="home_edit_timer">Edit Timer</string>
     <string name="home_other_countdowns_label">OTHER COUNTDOWNS</string>
@@ -292,17 +301,21 @@
 
     <!-- Study Folders (5th Block) -->
     <string name="folders_header_title">Your Study Folders</string>
-    <string name="folders_header_subtitle">%1$d folders • %2$d saved files &amp; links</string>
+    <string name="folders_header_subtitle">%1$d folders • %2$d saved notes, files &amp; links</string>
     <string name="placeholder_new_folder">New folder (e.g. Organic Chem PDFs)</string>
     <string name="folders_add_button">Folder</string>
     <string name="folders_filter_all">All (%1$d)</string>
     <string name="folders_saving_to_label">Save new items to: %1$s</string>
+    <string name="folders_action_note">Add Note</string>
     <string name="folders_action_pdf_doc">PDF / Doc</string>
-    <string name="folders_action_image">Add Image</string>
-    <string name="folders_action_link">Add Link</string>
-    <string name="placeholder_search_files">Search files, links, or folders…</string>
-    <string name="folders_empty_title">No study files in this folder yet</string>
-    <string name="folders_empty_subtitle">Upload a PDF or document, add a note image, or save a helpful study link above.</string>
+    <string name="folders_action_image">Image</string>
+    <string name="folders_action_link">Link</string>
+    <string name="dialog_add_folder_note_title">Save Folder Note</string>
+    <string name="placeholder_folder_note_title">Note title (e.g. Kinematics Formulas)</string>
+    <string name="placeholder_folder_note_body">Write key points, formulas, or summary…</string>
+    <string name="placeholder_search_files">Search notes, files, links, or folders…</string>
+    <string name="folders_empty_title">No study items in this folder yet</string>
+    <string name="folders_empty_subtitle">Save a quick note, upload a PDF or document, add a note image, or save a helpful link above.</string>
     <string name="folders_open_error">No app available to open this file or link on this device.</string>
     <string name="dialog_add_link_title">Save Study Link</string>
     <string name="placeholder_link_title">Link title (e.g. NCERT Physics Ch. 4)</string>
@@ -313,7 +326,7 @@
     <string name="cd_open_file">Open study file</string>
     <string name="cd_delete_file">Delete study file</string>
     <string name="msg_folder_added">Folder created!</string>
-    <string name="msg_file_saved">Saved to Study Folders!</string>
+    <string name="msg_file_saved">Saved to Folders!</string>
 
     <!-- Connect: Peer-to-Peer Doubt Solving -->
     <string name="connect_ask_doubt">Ask Doubt</string>
