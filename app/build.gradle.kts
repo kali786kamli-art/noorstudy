@@ -70,12 +70,57 @@ android {
   }
 }
 
+val activeMainSourcePaths = setOf(
+  "com/example/MainActivity.kt",
+  "com/example/ai/AiChatStorage.kt",
+  "com/example/ai/NoorAiAssistant.kt",
+  "com/example/audio/BellSoundPlayer.kt",
+  "com/example/auth/GoogleAuthHelper.kt",
+  "com/example/data/FirestoreErrorHandler.kt",
+  "com/example/data/FirestoreModels.kt",
+  "com/example/data/FirestoreRepository.kt",
+  "com/example/data/LocalGuestRepository.kt",
+  "com/example/data/NoorStudyDataSource.kt",
+  "com/example/firebase/AppCheckConfig.kt",
+  "com/example/ui/NoorStudyApp.kt",
+  "com/example/ui/NoorStudyViewModel.kt",
+  "com/example/ui/components/NoorStudyComponents.kt",
+  "com/example/ui/screens/AiChatSheet.kt",
+  "com/example/ui/screens/AuthScreen.kt",
+  "com/example/ui/screens/NotepadScreen.kt",
+  "com/example/ui/screens/ProfileScreen.kt",
+  "com/example/ui/screens/StudyBellScreen.kt",
+  "com/example/ui/screens/TimerScreen.kt",
+  "com/example/ui/theme/Color.kt",
+  "com/example/ui/theme/Theme.kt",
+  "com/example/ui/theme/Type.kt",
+  "com/example/util/IndiaTime.kt",
+)
+val mainJavaRootPrefix =
+  layout.projectDirectory.dir("src/main/java").asFile.canonicalPath.replace('\\', '/') + "/"
+
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-  exclude("**/com/example/data/local/**", "**/com/example/auth/AuthHelper.kt")
+  if (name == "compileDebugKotlin" || name == "compileReleaseKotlin") {
+    val allowed = activeMainSourcePaths
+    val prefix = mainJavaRootPrefix
+    exclude { element ->
+      if (element.isDirectory) return@exclude false
+      val path = element.file.canonicalPath.replace('\\', '/')
+      path.startsWith(prefix) && path.removePrefix(prefix) !in allowed
+    }
+  }
 }
 
 tasks.withType<JavaCompile>().configureEach {
-  exclude("**/com/example/data/local/**", "**/com/example/auth/AuthHelper.kt")
+  if (name == "compileDebugJavaWithJavac" || name == "compileReleaseJavaWithJavac") {
+    val allowed = activeMainSourcePaths
+    val prefix = mainJavaRootPrefix
+    exclude { element ->
+      if (element.isDirectory) return@exclude false
+      val path = element.file.canonicalPath.replace('\\', '/')
+      path.startsWith(prefix) && path.removePrefix(prefix) !in allowed
+    }
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
