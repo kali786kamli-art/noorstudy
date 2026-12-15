@@ -62,7 +62,9 @@ fun AuthScreen(
     val colors = NoorStudyThemeTokens.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     var isCheckingAutoSignIn by remember { mutableStateOf(true) }
     var isSigningIn by remember { mutableStateOf(false) }

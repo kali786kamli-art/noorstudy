@@ -139,4 +139,8 @@
     <string name="cd_send_message">Send message</string>
     <string name="cd_close">Close</string>
     <string name="msg_firestore_sync_error">Sync failed: %1$s</string>
+    <string name="startup_error_title">Startup Issue Detected</string>
+    <string name="startup_error_subtitle">NoorStudy ran into a configuration or startup error. You can retry or continue safely in offline mode.</string>
+    <string name="startup_error_retry">Retry</string>
+    <string name="startup_error_offline">Continue in Offline Mode</string>
 </resources>

@@ -40,7 +40,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         }
     )
 
-    private val auth = Firebase.auth
+    private val auth by lazy { Firebase.auth }
 
     companion object {
         val DEFAULT_CATEGORIES = listOf(
