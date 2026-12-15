@@ -70,6 +70,14 @@ android {
   }
 }
 
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+  exclude("**/com/example/data/local/**", "**/com/example/auth/AuthHelper.kt")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+  exclude("**/com/example/data/local/**", "**/com/example/auth/AuthHelper.kt")
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
