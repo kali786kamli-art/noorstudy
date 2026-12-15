@@ -17,7 +17,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -37,14 +36,18 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.DoubtSolutionDoc
 import com.example.data.StudyDoubtDoc
@@ -87,6 +92,12 @@ private enum class DoubtStatusFilter {
     SOLVED
 }
 
+private data class SenderProfilePopupData(
+    val name: String,
+    val streak: Int,
+    val studentClass: String
+)
+
 @Composable
 fun ConnectScreen(
     currentUserId: String,
@@ -100,9 +111,10 @@ fun ConnectScreen(
         photoLocalPath: String,
         videoLabel: String
     ) -> Unit,
+    onToggleDoubtUpvote: (StudyDoubtDoc) -> Unit,
     onToggleDoubtSolved: (doubtId: String, solved: Boolean) -> Unit,
     onDeleteDoubt: (String) -> Unit,
-    onAddSolution: (doubtId: String, text: String) -> Unit,
+    onAddSolution: (doubtId: String, text: String, photoLocalPath: String, videoLabel: String) -> Unit,
     onDeleteSolution: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -118,10 +130,14 @@ fun ConnectScreen(
     var selectedPhotoPreset by rememberSaveable { mutableStateOf("") }
     var selectedPhotoLocalPath by rememberSaveable { mutableStateOf("") }
     var selectedVideoLabel by rememberSaveable { mutableStateOf("") }
+    var pendingRecordedVideoName by remember { mutableStateOf("") }
 
-    // Solve Doubt filter state
+    // Browse & Solve Doubt filter state
     var subjectFilter by rememberSaveable { mutableStateOf("All") }
     var statusFilter by rememberSaveable { mutableStateOf(DoubtStatusFilter.OPEN) }
+
+    // Clean 3-field sender profile popup (Name, Streak, Class ONLY)
+    var activeSenderPopup by remember { mutableStateOf<SenderProfilePopupData?>(null) }
 
     // Zero-permission Android Photo Picker for image and video attachments
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -139,7 +155,15 @@ fun ConnectScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            selectedVideoLabel = resolveDisplayName(context, uri) ?: "Attached short video clip"
+            selectedVideoLabel = resolveDisplayName(context, uri) ?: "Short video clip"
+        }
+    }
+
+    val videoRecorderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CaptureVideo()
+    ) { saved ->
+        if (saved && pendingRecordedVideoName.isNotBlank()) {
+            selectedVideoLabel = pendingRecordedVideoName
         }
     }
 
@@ -167,7 +191,7 @@ fun ConnectScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // =================================================================
-        // TWO PROMINENT TOP MODE BUTTONS: Ask Doubt vs Solve Doubt
+        // TWO PROMINENT TOP MODE OPTIONS: Ask Doubt vs Browse & Solve Doubts
         // =================================================================
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -268,12 +292,12 @@ fun ConnectScreen(
                                 val isSelected = selectedSubject == subject
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(50))
                                         .background(if (isSelected) colors.gold else colors.deepInset)
                                         .border(
                                             1.dp,
                                             if (isSelected) colors.gold else colors.insetBorder,
-                                            RoundedCornerShape(14.dp)
+                                            RoundedCornerShape(50)
                                         )
                                         .clickable { selectedSubject = subject }
                                         .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -392,7 +416,7 @@ fun ConnectScreen(
                         }
                     }
 
-                    // Short Video Attachment Box
+                    // Short Video Upload / Record Attachment Box
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -425,16 +449,34 @@ fun ConnectScreen(
                                 )
                             }
 
-                            SmallAttachmentButton(
-                                label = stringResource(R.string.connect_upload_video),
-                                isPrimary = false,
-                                onClick = {
-                                    videoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                    )
-                                },
-                                modifier = Modifier.testTag("connect_upload_video_button")
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SmallAttachmentButton(
+                                    label = stringResource(R.string.connect_upload_video),
+                                    isPrimary = false,
+                                    onClick = {
+                                        videoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("connect_upload_video_button")
+                                )
+                                SmallAttachmentButton(
+                                    label = stringResource(R.string.connect_record_video),
+                                    isPrimary = true,
+                                    onClick = {
+                                        val captureTarget = createVideoCaptureUri(context)
+                                        if (captureTarget != null) {
+                                            pendingRecordedVideoName = captureTarget.second
+                                            runCatching {
+                                                videoRecorderLauncher.launch(captureTarget.first)
+                                            }.onFailure {
+                                                selectedVideoLabel = "Recorded doubt clip"
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("connect_record_video_button")
+                                )
+                            }
                         }
 
                         if (selectedVideoLabel.isNotBlank()) {
@@ -501,16 +543,26 @@ fun ConnectScreen(
                         doubt = doubt,
                         solutions = solutionsByDoubt[doubt.id].orEmpty(),
                         currentUserId = currentUserId,
+                        onOpenSenderProfile = {
+                            activeSenderPopup = SenderProfilePopupData(
+                                name = doubt.authorName,
+                                streak = doubt.authorStreak,
+                                studentClass = doubt.authorClass
+                            )
+                        },
+                        onToggleUpvote = { onToggleDoubtUpvote(doubt) },
                         onToggleSolved = { onToggleDoubtSolved(doubt.id, !doubt.solved) },
                         onDeleteDoubt = { onDeleteDoubt(doubt.id) },
-                        onAddSolution = { text -> onAddSolution(doubt.id, text) },
+                        onAddSolution = { text, photoPath, videoLabel ->
+                            onAddSolution(doubt.id, text, photoPath, videoLabel)
+                        },
                         onDeleteSolution = onDeleteSolution
                     )
                 }
             }
         } else {
             // =============================================================
-            // SOLVE DOUBT FEED
+            // BROWSE & SOLVE DOUBTS FEED
             // =============================================================
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -553,15 +605,15 @@ fun ConnectScreen(
                         val active = statusFilter == filter
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(50))
                                 .background(if (active) colors.goldBadgeFill else colors.buttonSurface)
                                 .border(
                                     1.dp,
                                     if (active) colors.goldBadgeBorder else colors.buttonBorder,
-                                    RoundedCornerShape(12.dp)
+                                    RoundedCornerShape(50)
                                 )
                                 .clickable { statusFilter = filter }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 13.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = label,
@@ -621,14 +673,159 @@ fun ConnectScreen(
                         doubt = doubt,
                         solutions = solutionsByDoubt[doubt.id].orEmpty(),
                         currentUserId = currentUserId,
+                        onOpenSenderProfile = {
+                            activeSenderPopup = SenderProfilePopupData(
+                                name = doubt.authorName,
+                                streak = doubt.authorStreak,
+                                studentClass = doubt.authorClass
+                            )
+                        },
+                        onToggleUpvote = { onToggleDoubtUpvote(doubt) },
                         onToggleSolved = { onToggleDoubtSolved(doubt.id, !doubt.solved) },
                         onDeleteDoubt = { onDeleteDoubt(doubt.id) },
-                        onAddSolution = { text -> onAddSolution(doubt.id, text) },
+                        onAddSolution = { text, photoPath, videoLabel ->
+                            onAddSolution(doubt.id, text, photoPath, videoLabel)
+                        },
                         onDeleteSolution = onDeleteSolution
                     )
                 }
             }
         }
+    }
+
+    // Clean Sender Profile Popup showing ONLY 3 basic details: Name, Streak, and Class
+    activeSenderPopup?.let { sender ->
+        SenderBasicProfileDialog(
+            sender = sender,
+            onDismiss = { activeSenderPopup = null }
+        )
+    }
+}
+
+@Composable
+private fun SenderBasicProfileDialog(
+    sender: SenderProfilePopupData,
+    onDismiss: () -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val initial = sender.name.trim().firstOrNull()?.uppercase(Locale.US) ?: "S"
+    val streakDisplay = if (sender.streak < 0) {
+        stringResource(R.string.connect_profile_private)
+    } else {
+        stringResource(R.string.connect_profile_streak_days, sender.streak)
+    }
+    val classDisplay = sender.studentClass.ifBlank { stringResource(R.string.connect_profile_not_set) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardSurface,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.testTag("sender_profile_popup")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(colors.gold, colors.amberBright)
+                            )
+                        )
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(colors.goldBadgeFill),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = initial,
+                        color = colors.goldBright,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.connect_sender_popup_title),
+                    color = colors.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SenderDetailRow(
+                    label = stringResource(R.string.connect_sender_label_name),
+                    value = sender.name,
+                    modifier = Modifier.testTag("sender_popup_name")
+                )
+                SenderDetailRow(
+                    label = stringResource(R.string.connect_sender_label_streak),
+                    value = streakDisplay,
+                    isHighlight = sender.streak >= 0,
+                    modifier = Modifier.testTag("sender_popup_streak")
+                )
+                SenderDetailRow(
+                    label = stringResource(R.string.connect_sender_label_class),
+                    value = classDisplay,
+                    modifier = Modifier.testTag("sender_popup_class")
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("sender_popup_close")
+            ) {
+                Text(
+                    text = stringResource(R.string.cd_close),
+                    color = colors.gold,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun SenderDetailRow(
+    label: String,
+    value: String,
+    isHighlight: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorStudyThemeTokens.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isHighlight) colors.amberSurface else colors.deepInset)
+            .border(
+                1.dp,
+                if (isHighlight) colors.amberBorder else colors.insetBorder,
+                RoundedCornerShape(14.dp)
+            )
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = colors.textSecondary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = value,
+            color = if (isHighlight) colors.amber else colors.textPrimary,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -653,7 +850,7 @@ private fun ConnectModeButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 13.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -661,7 +858,7 @@ private fun ConnectModeButton(
                 Text(
                     text = title,
                     color = if (active) colors.textOnGold else colors.textPrimary,
-                    fontSize = 14.5.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -679,7 +876,7 @@ private fun ConnectModeButton(
             Text(
                 text = symbol,
                 color = if (active) colors.textOnGold else colors.gold,
-                fontSize = 18.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold
             )
         }
@@ -696,15 +893,15 @@ private fun SmallAttachmentButton(
     val colors = NoorStudyThemeTokens.colors
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(50))
             .background(if (isPrimary) colors.goldBadgeFill else colors.cardSurface)
             .border(
                 1.dp,
                 if (isPrimary) colors.goldBadgeBorder else colors.cardBorder,
-                RoundedCornerShape(12.dp)
+                RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
     ) {
         Text(
             text = label,
@@ -823,23 +1020,53 @@ private fun DoubtFeedCard(
     doubt: StudyDoubtDoc,
     solutions: List<DoubtSolutionDoc>,
     currentUserId: String,
+    onOpenSenderProfile: () -> Unit,
+    onToggleUpvote: () -> Unit,
     onToggleSolved: () -> Unit,
     onDeleteDoubt: () -> Unit,
-    onAddSolution: (String) -> Unit,
+    onAddSolution: (text: String, photoLocalPath: String, videoLabel: String) -> Unit,
     onDeleteSolution: (String) -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
+    val context = LocalContext.current
     val isOwner = doubt.authorId == currentUserId
+    val isUpvoted = currentUserId in doubt.upvoterIds
+    val upvoteCount = doubt.upvoterIds.size
+
     var replyText by remember(doubt.id) { mutableStateOf("") }
+    var replyPhotoPath by remember(doubt.id) { mutableStateOf("") }
+    var replyVideoLabel by remember(doubt.id) { mutableStateOf("") }
     var showReplyComposer by remember(doubt.id) { mutableStateOf(false) }
+
+    val replyPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val saved = copyPickedPhotoToCache(context, uri)
+            if (saved != null) replyPhotoPath = saved
+        }
+    }
+
+    val replyVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            replyVideoLabel = resolveDisplayName(context, uri) ?: "Reply video clip"
+        }
+    }
 
     val timeLabel = remember(doubt.createdAt) {
         val date = doubt.createdAt?.toDate() ?: Date()
         SimpleDateFormat("d MMM, h:mm a", Locale.US).format(date)
     }
+    val senderInitial = remember(doubt.authorName) {
+        doubt.authorName.trim().firstOrNull()?.uppercase(Locale.US) ?: "S"
+    }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("doubt_card_${doubt.id}"),
         shape = RoundedCornerShape(22.dp),
         color = colors.cardSurface,
         border = BorderStroke(1.dp, colors.cardBorder),
@@ -849,29 +1076,77 @@ private fun DoubtFeedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            // Top badges: Subject + Solved Status + Owner Delete
+            // Instagram-inspired Clickable Sender Profile Row + Owner Delete
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenSenderProfile)
+                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                        .testTag("doubt_sender_row_${doubt.id}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(colors.gold, colors.amberBright)
+                                )
+                            )
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(colors.goldBadgeFill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = senderInitial,
+                            color = colors.goldBright,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = doubt.authorName,
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = timeLabel,
+                            color = colors.textMuted,
+                            fontSize = 11.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(colors.goldBadgeFill)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = doubt.subject,
                             color = colors.brandDeep,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -897,19 +1172,18 @@ private fun DoubtFeedCard(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                }
-
-                if (isOwner) {
-                    IconButton(
-                        onClick = onDeleteDoubt,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = stringResource(R.string.cd_delete_note),
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (isOwner) {
+                        IconButton(
+                            onClick = onDeleteDoubt,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = stringResource(R.string.cd_delete_note),
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -946,47 +1220,67 @@ private fun DoubtFeedCard(
                 )
             }
 
-            // Author & Timestamp + Action Row
+            HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
+
+            // Social Action Bar: Upvote • Mark Solved • Reply / Solutions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${doubt.authorName} • $timeLabel",
-                    color = colors.textMuted,
-                    fontSize = 11.5.sp
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isOwner) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (doubt.solved) colors.buttonSurface else colors.checkFill)
-                                .clickable(onClick = onToggleSolved)
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (doubt.solved) {
-                                    stringResource(R.string.connect_reopen)
-                                } else {
-                                    stringResource(R.string.connect_mark_solved)
-                                },
-                                color = if (doubt.solved) colors.textSecondary else colors.emerald,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Upvote button
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isUpvoted) colors.goldBadgeFill else colors.buttonSurface)
+                            .border(
+                                1.dp,
+                                if (isUpvoted) colors.goldBadgeBorder else colors.buttonBorder,
+                                RoundedCornerShape(50)
                             )
-                        }
+                            .clickable(onClick = onToggleUpvote)
+                            .defaultMinSize(minHeight = 36.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("doubt_upvote_${doubt.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isUpvoted) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                            contentDescription = stringResource(R.string.connect_upvote),
+                            tint = if (isUpvoted) colors.gold else colors.textSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (upvoteCount > 0) "$upvoteCount" else stringResource(R.string.connect_upvote),
+                            color = if (isUpvoted) colors.brandDeep else colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
-                    Box(
+                    // Reply / Solutions toggle
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(colors.goldBadgeFill)
                             .clickable { showReplyComposer = !showReplyComposer }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .defaultMinSize(minHeight = 36.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("doubt_reply_toggle_${doubt.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Forum,
+                            contentDescription = null,
+                            tint = colors.gold,
+                            modifier = Modifier.size(15.dp)
+                        )
                         Text(
                             text = if (solutions.isEmpty()) {
                                 stringResource(R.string.connect_write_solution)
@@ -994,6 +1288,35 @@ private fun DoubtFeedCard(
                                 stringResource(R.string.connect_solutions_count, solutions.size)
                             },
                             color = colors.brandDeep,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (isOwner) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (doubt.solved) colors.buttonSurface else colors.checkFill)
+                            .border(
+                                1.dp,
+                                if (doubt.solved) colors.buttonBorder else colors.emerald.copy(alpha = 0.35f),
+                                RoundedCornerShape(50)
+                            )
+                            .clickable(onClick = onToggleSolved)
+                            .defaultMinSize(minHeight = 36.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("doubt_solved_toggle_${doubt.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (doubt.solved) {
+                                stringResource(R.string.connect_reopen)
+                            } else {
+                                stringResource(R.string.connect_mark_solved)
+                            },
+                            color = if (doubt.solved) colors.textSecondary else colors.emerald,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1003,99 +1326,171 @@ private fun DoubtFeedCard(
 
             // Solutions Thread
             if (solutions.isNotEmpty()) {
-                HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     solutions.forEach { sol ->
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(colors.deepInset)
-                                .border(1.dp, colors.insetBorder, RoundedCornerShape(14.dp))
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                                .border(1.dp, colors.insetBorder, RoundedCornerShape(16.dp))
+                                .padding(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.CheckCircle,
                                         contentDescription = null,
                                         tint = colors.emerald,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                     Text(
                                         text = sol.authorName,
                                         color = colors.textPrimary,
-                                        fontSize = 12.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                Text(
-                                    text = sol.text,
-                                    color = colors.textBody,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp
-                                )
-                            }
-                            if (sol.authorId == currentUserId) {
-                                IconButton(
-                                    onClick = { onDeleteSolution(sol.id) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = stringResource(R.string.cd_delete_note),
-                                        tint = colors.textMuted,
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                if (sol.authorId == currentUserId) {
+                                    IconButton(
+                                        onClick = { onDeleteSolution(sol.id) },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = stringResource(R.string.cd_delete_note),
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
+                            }
+                            Text(
+                                text = sol.text,
+                                color = colors.textBody,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            )
+                            if (sol.photoLocalPath.isNotBlank()) {
+                                LocalPhotoPreview(path = sol.photoLocalPath)
+                            }
+                            if (sol.videoLabel.isNotBlank()) {
+                                AttachmentPill(
+                                    icon = Icons.Outlined.Videocam,
+                                    label = sol.videoLabel
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Inline Solution Composer
+            // Inline Solution Composer with Text + Photo + Video attachments
             if (showReplyComposer) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.deepInset)
+                        .border(1.dp, colors.insetBorder, RoundedCornerShape(16.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     EmeraldTextField(
                         value = replyText,
                         onValueChange = { replyText = it },
                         placeholder = stringResource(R.string.connect_solution_placeholder),
                         singleLine = false,
-                        maxLines = 3,
+                        minLines = 2,
+                        maxLines = 4,
                         cornerRadius = 14.dp,
-                        minHeight = 44.dp,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.testTag("reply_input_${doubt.id}")
                     )
-                    GoldButton(
-                        onClick = {
-                            if (replyText.isNotBlank()) {
-                                onAddSolution(replyText.trim())
-                                replyText = ""
-                                showReplyComposer = false
-                            }
-                        },
-                        cornerRadius = 14.dp,
-                        minHeight = 44.dp,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = stringResource(R.string.connect_post_solution),
-                            modifier = Modifier.size(18.dp)
+
+                    if (replyPhotoPath.isNotBlank()) {
+                        LocalPhotoPreview(
+                            path = replyPhotoPath,
+                            onRemove = { replyPhotoPath = "" }
                         )
+                    }
+                    if (replyVideoLabel.isNotBlank()) {
+                        AttachmentPill(
+                            icon = Icons.Outlined.Videocam,
+                            label = replyVideoLabel,
+                            onRemove = { replyVideoLabel = "" }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallAttachmentButton(
+                                label = stringResource(R.string.connect_reply_add_photo),
+                                isPrimary = false,
+                                onClick = {
+                                    replyPhotoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            )
+                            SmallAttachmentButton(
+                                label = stringResource(R.string.connect_reply_add_video),
+                                isPrimary = false,
+                                onClick = {
+                                    replyVideoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                }
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.gold)
+                                .clickable {
+                                    if (replyText.isNotBlank()) {
+                                        onAddSolution(replyText.trim(), replyPhotoPath, replyVideoLabel)
+                                        replyText = ""
+                                        replyPhotoPath = ""
+                                        replyVideoLabel = ""
+                                        showReplyComposer = false
+                                    }
+                                }
+                                .defaultMinSize(minHeight = 36.dp)
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .testTag("reply_submit_${doubt.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.connect_post_solution),
+                                    color = colors.textOnGold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = null,
+                                    tint = colors.textOnGold,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1103,25 +1498,38 @@ private fun DoubtFeedCard(
     }
 }
 
-private fun copyPickedPhotoToCache(context: Context, uri: Uri): String? = runCatching {
-    val input = context.contentResolver.openInputStream(uri) ?: return null
-    val rawBitmap = input.use { BitmapFactory.decodeStream(it) } ?: return null
-    val dir = File(context.filesDir, "doubt_photos").apply { mkdirs() }
-    val outFile = File(dir, "doubt_${UUID.randomUUID()}.jpg")
-    FileOutputStream(outFile).use { fos ->
-        rawBitmap.compress(Bitmap.CompressFormat.JPEG, 82, fos)
-    }
-    outFile.absolutePath
-}.getOrNull()
+private fun createVideoCaptureUri(context: Context): Pair<Uri, String>? {
+    return runCatching {
+        val dir = File(context.cacheDir, "connect_videos").apply { mkdirs() }
+        val fileName = "doubt_clip_${System.currentTimeMillis()}.mp4"
+        val file = File(dir, fileName)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        uri to fileName
+    }.getOrNull()
+}
 
-private fun resolveDisplayName(context: Context, uri: Uri): String? = runCatching {
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        ?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) cursor.getString(idx) else null
-            } else {
-                null
-            }
+private fun copyPickedPhotoToCache(context: Context, uri: Uri): String? {
+    return runCatching {
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        val bitmap = input.use { BitmapFactory.decodeStream(it) } ?: return null
+        val dir = File(context.cacheDir, "connect_photos").apply { mkdirs() }
+        val outFile = File(dir, "doubt_${UUID.randomUUID()}.jpg")
+        FileOutputStream(outFile).use { fos ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, fos)
         }
-}.getOrNull()
+        outFile.absolutePath
+    }.getOrNull()
+}
+
+private fun resolveDisplayName(context: Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getString(0)
+                } else {
+                    null
+                }
+            }
+    }.getOrNull()
+}

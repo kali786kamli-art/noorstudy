@@ -39,12 +39,22 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
              data.studyGoal is string && data.studyGoal.size() <= 120 &&
+             (!('studentClass' in data) || (data.studentClass is string && data.studentClass.size() <= 60)) &&
+             (!('studentAge' in data) || (data.studentAge is string && data.studentAge.size() <= 12)) &&
+             (!('targetExam' in data) || (data.targetExam is string && data.targetExam.size() <= 80)) &&
+             (!('subjects' in data) || (data.subjects is string && data.subjects.size() <= 200)) &&
              (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 120)) &&
              data.eventName is string && data.eventName.size() >= 1 && data.eventName.size() <= 80 &&
              isValidIsoDateTime(data.eventDateIso) &&
              data.soundEnabled is bool &&
              data.defaultsSeeded is bool &&
              (!('hijriDayOffset' in data) || (data.hijriDayOffset is int && data.hijriDayOffset >= -1 && data.hijriDayOffset <= 1)) &&
+             (!('pyqAutoTagEnabled' in data) || data.pyqAutoTagEnabled is bool) &&
+             (!('pyqFocusRange' in data) || (data.pyqFocusRange is string && data.pyqFocusRange.size() <= 40)) &&
+             (!('showStreakPublicly' in data) || data.showStreakPublicly is bool) &&
+             (!('showClassPublicly' in data) || data.showClassPublicly is bool) &&
+             (!('notifyDoubtReplies' in data) || data.notifyDoubtReplies is bool) &&
+             (!('notifyDailyStreak' in data) || data.notifyDailyStreak is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -104,15 +114,27 @@ service cloud.firestore {
     function isValidStudyDoubt(data, authorId) {
       return data.authorId is string && data.authorId == authorId &&
              data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             (!('authorStreak' in data) || (data.authorStreak is int && data.authorStreak >= -1 && data.authorStreak <= 10000)) &&
+             (!('authorClass' in data) || (data.authorClass is string && data.authorClass.size() <= 60)) &&
              data.subject is string && data.subject in ['Physics', 'Chemistry', 'Math', 'CS'] &&
              data.topic is string && data.topic.size() <= 100 &&
              data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
              data.photoPreset is string && data.photoPreset.size() <= 60 &&
              data.photoLocalPath is string && data.photoLocalPath.size() <= 300 &&
              data.videoLabel is string && data.videoLabel.size() <= 120 &&
+             (!('upvoterIds' in data) || (data.upvoterIds is list && data.upvoterIds.size() <= 500)) &&
              data.solved is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSelfUpvoteChange(beforeList, afterList, uid) {
+      return afterList is list &&
+             afterList.size() <= 500 &&
+             (
+               (afterList.size() == beforeList.size() + 1 && !(uid in beforeList) && (uid in afterList) && afterList.hasAll(beforeList)) ||
+               (afterList.size() + 1 == beforeList.size() && (uid in beforeList) && !(uid in afterList) && beforeList.hasAll(afterList))
+             );
     }
 
     function isValidDoubtSolution(data, authorId) {
@@ -120,6 +142,8 @@ service cloud.firestore {
              data.authorId is string && data.authorId == authorId &&
              data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
              data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+             (!('photoLocalPath' in data) || (data.photoLocalPath is string && data.photoLocalPath.size() <= 300)) &&
+             (!('videoLabel' in data) || (data.videoLabel is string && data.videoLabel.size() <= 120)) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -136,8 +160,11 @@ service cloud.firestore {
                          'eventDateIso', 'soundEnabled', 'defaultsSeeded', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'displayName', 'studyGoal', 'email', 'eventName',
-                         'eventDateIso', 'soundEnabled', 'defaultsSeeded', 'hijriDayOffset', 'createdAt', 'updatedAt'
+                         'userId', 'displayName', 'studyGoal', 'studentClass', 'studentAge',
+                         'targetExam', 'subjects', 'email', 'eventName', 'eventDateIso',
+                         'soundEnabled', 'defaultsSeeded', 'hijriDayOffset', 'pyqAutoTagEnabled',
+                         'pyqFocusRange', 'showStreakPublicly', 'showClassPublicly',
+                         'notifyDoubtReplies', 'notifyDailyStreak', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidUserProfile(incoming(), userId);
 
@@ -147,8 +174,11 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'studyGoal', 'email', 'eventName',
-                         'eventDateIso', 'soundEnabled', 'defaultsSeeded', 'hijriDayOffset', 'updatedAt'
+                         'displayName', 'studyGoal', 'studentClass', 'studentAge', 'targetExam',
+                         'subjects', 'email', 'eventName', 'eventDateIso', 'soundEnabled',
+                         'defaultsSeeded', 'hijriDayOffset', 'pyqAutoTagEnabled', 'pyqFocusRange',
+                         'showStreakPublicly', 'showClassPublicly', 'notifyDoubtReplies',
+                         'notifyDailyStreak', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -295,18 +325,32 @@ service cloud.firestore {
                          'photoPreset', 'photoLocalPath', 'videoLabel', 'solved', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'authorId', 'authorName', 'subject', 'topic', 'description',
-                         'photoPreset', 'photoLocalPath', 'videoLabel', 'solved', 'createdAt', 'updatedAt'
+                         'authorId', 'authorName', 'authorStreak', 'authorClass', 'subject', 'topic',
+                         'description', 'photoPreset', 'photoLocalPath', 'videoLabel',
+                         'upvoterIds', 'solved', 'createdAt', 'updatedAt'
                        ]) &&
+                       (!('upvoterIds' in incoming()) || incoming().upvoterIds.size() == 0) &&
                        isValidStudyDoubt(incoming(), request.auth.uid);
 
       allow update: if isSignedIn() &&
                        isValidId(doubtId) &&
-                       existing().authorId == request.auth.uid &&
                        isValidStudyDoubt(incoming(), existing().authorId) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['solved', 'updatedAt']);
+                       (
+                         (
+                           existing().authorId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['solved', 'updatedAt'])
+                         ) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['upvoterIds', 'updatedAt']) &&
+                           isValidSelfUpvoteChange(
+                             ('upvoterIds' in existing() ? existing().upvoterIds : []),
+                             incoming().upvoterIds,
+                             request.auth.uid
+                           )
+                         )
+                       );
 
       allow delete: if isSignedIn() &&
                        isValidId(doubtId) &&
@@ -323,7 +367,8 @@ service cloud.firestore {
                          'doubtId', 'authorId', 'authorName', 'text', 'createdAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'doubtId', 'authorId', 'authorName', 'text', 'createdAt'
+                         'doubtId', 'authorId', 'authorName', 'text',
+                         'photoLocalPath', 'videoLabel', 'createdAt'
                        ]) &&
                        isValidDoubtSolution(incoming(), request.auth.uid);
 

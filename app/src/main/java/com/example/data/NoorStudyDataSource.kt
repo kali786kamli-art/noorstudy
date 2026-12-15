@@ -20,7 +20,21 @@ interface NoorStudyDataSource {
     suspend fun recordStudyCheckIn(todayKey: String): Result<Boolean>
     suspend fun setSoundEnabled(enabled: Boolean): Result<Unit>
     suspend fun setHijriDayOffset(offset: Int): Result<Unit>
-    suspend fun saveProfile(displayName: String, studyGoal: String): Result<Unit>
+    suspend fun saveProfile(
+        displayName: String,
+        studentClass: String,
+        studentAge: String,
+        targetExam: String,
+        subjects: String
+    ): Result<Unit>
+    suspend fun updateAppPreferences(
+        pyqAutoTagEnabled: Boolean,
+        pyqFocusRange: String,
+        showStreakPublicly: Boolean,
+        showClassPublicly: Boolean,
+        notifyDoubtReplies: Boolean,
+        notifyDailyStreak: Boolean
+    ): Result<Unit>
     suspend fun addCategory(rawName: String, existingNames: List<String>): Result<Unit>
     suspend fun deleteCategory(categoryId: String): Result<Unit>
     suspend fun saveNote(
@@ -46,6 +60,8 @@ interface NoorStudyDataSource {
     suspend fun deleteDailyStudyGoal(goalId: String): Result<Unit>
     suspend fun postDoubt(
         authorName: String,
+        authorStreak: Int,
+        authorClass: String,
         subject: String,
         topic: String,
         description: String,
@@ -53,12 +69,15 @@ interface NoorStudyDataSource {
         photoLocalPath: String,
         videoLabel: String
     ): Result<Unit>
+    suspend fun toggleDoubtUpvote(doubtId: String, currentUpvoterIds: List<String>): Result<Unit>
     suspend fun setDoubtSolved(doubtId: String, solved: Boolean): Result<Unit>
     suspend fun deleteDoubt(doubtId: String): Result<Unit>
     suspend fun addDoubtSolution(
         doubtId: String,
         authorName: String,
-        text: String
+        text: String,
+        photoLocalPath: String,
+        videoLabel: String
     ): Result<Unit>
     suspend fun deleteDoubtSolution(solutionId: String): Result<Unit>
     suspend fun resetUserData(): Result<Unit>

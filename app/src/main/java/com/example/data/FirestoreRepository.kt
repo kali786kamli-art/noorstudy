@@ -266,12 +266,22 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "userId" to uid,
                     "displayName" to safeName,
                     "studyGoal" to "",
+                    "studentClass" to "",
+                    "studentAge" to "",
+                    "targetExam" to "",
+                    "subjects" to UserProfileDoc.DEFAULT_SUBJECTS,
                     "email" to safeEmail,
                     "eventName" to UserProfileDoc.DEFAULT_EVENT_NAME,
                     "eventDateIso" to UserProfileDoc.DEFAULT_EVENT_DATE,
                     "soundEnabled" to true,
                     "defaultsSeeded" to true,
                     "hijriDayOffset" to 0,
+                    "pyqAutoTagEnabled" to true,
+                    "pyqFocusRange" to UserProfileDoc.DEFAULT_PYQ_RANGE,
+                    "showStreakPublicly" to true,
+                    "showClassPublicly" to true,
+                    "notifyDoubtReplies" to true,
+                    "notifyDailyStreak" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -458,18 +468,69 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         }
     }
 
-    override suspend fun saveProfile(displayName: String, studyGoal: String): Result<Unit> {
+    override suspend fun saveProfile(
+        displayName: String,
+        studentClass: String,
+        studentAge: String,
+        targetExam: String,
+        subjects: String
+    ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val safeName = displayName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
-            val safeGoal = studyGoal.trim().take(120)
+            val safeClass = studentClass.trim().take(60)
+            val safeAge = studentAge.trim().take(12)
+            val safeExam = targetExam.trim().take(80)
+            val safeSubjects = subjects.trim().take(200)
+            val summaryGoal = listOf(safeClass, safeExam)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
+                .take(120)
             val ref = userDoc(uid)
             docPath = ref.path
             ref.update(
                 mapOf(
                     "displayName" to safeName,
-                    "studyGoal" to safeGoal,
+                    "studyGoal" to summaryGoal,
+                    "studentClass" to safeClass,
+                    "studentAge" to safeAge,
+                    "targetExam" to safeExam,
+                    "subjects" to safeSubjects,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateAppPreferences(
+        pyqAutoTagEnabled: Boolean,
+        pyqFocusRange: String,
+        showStreakPublicly: Boolean,
+        showClassPublicly: Boolean,
+        notifyDoubtReplies: Boolean,
+        notifyDailyStreak: Boolean
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val safeRange = pyqFocusRange.trim().take(40).ifEmpty { UserProfileDoc.DEFAULT_PYQ_RANGE }
+            val ref = userDoc(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "pyqAutoTagEnabled" to pyqAutoTagEnabled,
+                    "pyqFocusRange" to safeRange,
+                    "showStreakPublicly" to showStreakPublicly,
+                    "showClassPublicly" to showClassPublicly,
+                    "notifyDoubtReplies" to notifyDoubtReplies,
+                    "notifyDailyStreak" to notifyDailyStreak,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -775,6 +836,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
 
     override suspend fun postDoubt(
         authorName: String,
+        authorStreak: Int,
+        authorClass: String,
         subject: String,
         topic: String,
         description: String,
@@ -791,6 +854,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                 ?: StudyDoubtDoc.SUBJECT_PHYSICS
             val safeTopic = topic.trim().take(100)
             val safeAuthor = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+            val safeStreak = authorStreak.coerceIn(-1, 10000)
+            val safeClass = authorClass.trim().take(60)
             val safePreset = photoPreset.trim().take(60)
             val safePhotoPath = photoLocalPath.trim().take(300)
             val safeVideo = videoLabel.trim().take(120)
@@ -801,12 +866,15 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                 mapOf(
                     "authorId" to uid,
                     "authorName" to safeAuthor,
+                    "authorStreak" to safeStreak,
+                    "authorClass" to safeClass,
                     "subject" to safeSubject,
                     "topic" to safeTopic,
                     "description" to cleanDesc,
                     "photoPreset" to safePreset,
                     "photoLocalPath" to safePhotoPath,
                     "videoLabel" to safeVideo,
+                    "upvoterIds" to emptyList<String>(),
                     "solved" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -817,6 +885,36 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun toggleDoubtUpvote(
+        doubtId: String,
+        currentUpvoterIds: List<String>
+    ): Result<Unit> {
+        var docPath = "doubts/$doubtId"
+        return try {
+            val uid = requireUserId()
+            require(doubtId.isNotBlank()) { "Doubt ID cannot be blank" }
+            val nextList = if (uid in currentUpvoterIds) {
+                currentUpvoterIds.filterNot { it == uid }
+            } else {
+                (currentUpvoterIds + uid).distinct().take(500)
+            }
+            val ref = db.collection("doubts").document(doubtId)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "upvoterIds" to nextList,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -863,7 +961,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
     override suspend fun addDoubtSolution(
         doubtId: String,
         authorName: String,
-        text: String
+        text: String,
+        photoLocalPath: String,
+        videoLabel: String
     ): Result<Unit> {
         var docPath = "doubtSolutions"
         return try {
@@ -872,6 +972,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             val cleanText = text.trim().take(2000)
             require(cleanText.isNotEmpty()) { "Solution cannot be empty." }
             val safeAuthor = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+            val safePhoto = photoLocalPath.trim().take(300)
+            val safeVideo = videoLabel.trim().take(120)
             val ref = db.collection("doubtSolutions").document()
             docPath = ref.path
             ref.set(
@@ -880,6 +982,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "authorId" to uid,
                     "authorName" to safeAuthor,
                     "text" to cleanText,
+                    "photoLocalPath" to safePhoto,
+                    "videoLabel" to safeVideo,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -929,11 +1033,21 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             ref.update(
                 mapOf(
                     "studyGoal" to "",
+                    "studentClass" to "",
+                    "studentAge" to "",
+                    "targetExam" to "",
+                    "subjects" to UserProfileDoc.DEFAULT_SUBJECTS,
                     "eventName" to UserProfileDoc.DEFAULT_EVENT_NAME,
                     "eventDateIso" to UserProfileDoc.DEFAULT_EVENT_DATE,
                     "soundEnabled" to true,
                     "defaultsSeeded" to true,
                     "hijriDayOffset" to 0,
+                    "pyqAutoTagEnabled" to true,
+                    "pyqFocusRange" to UserProfileDoc.DEFAULT_PYQ_RANGE,
+                    "showStreakPublicly" to true,
+                    "showClassPublicly" to true,
+                    "notifyDoubtReplies" to true,
+                    "notifyDailyStreak" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

@@ -338,36 +338,80 @@ test("Owner can manage Planner todos, daily studyGoals, and hijriDayOffset while
   await assertSucceeds(goalRef.delete());
 });
 
-test("Connect community doubts and solutions enforce auth, author ownership, and schema validation", async () => {
+test("Connect community doubts, upvotes, solution media, and extended profile settings enforce auth and schema validation", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const now = new Date(Date.now() - 2000);
 
+  // Extended student profile & organized settings update succeeds for owner
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, now))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      studentClass: "Class 12 Science",
+      studentAge: "17",
+      targetExam: "JEE Main",
+      subjects: "Physics, Chemistry, Math",
+      pyqAutoTagEnabled: true,
+      pyqFocusRange: "Last 10 Yrs",
+      showStreakPublicly: true,
+      showClassPublicly: true,
+      notifyDoubtReplies: true,
+      notifyDailyStreak: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
   // Unauthenticated cannot read or post doubts
   await assertFails(unauthDb.collection("doubts").get());
   await assertFails(unauthDb.collection("doubtSolutions").get());
 
-  // Alice posts a doubt
+  // Alice posts a doubt with sender streak & class snapshot
   const doubtRef = aliceDb.collection("doubts").doc("doubt_1");
   await assertSucceeds(
     doubtRef.set({
       authorId: ALICE_UID,
       authorName: "Alice",
+      authorStreak: 7,
+      authorClass: "Class 12 Science",
       subject: "Physics",
       topic: "Rotational Motion",
       description: "How do we calculate moment of inertia of a hollow sphere?",
       photoPreset: "Free Body Diagram",
       photoLocalPath: "",
       videoLabel: "",
+      upvoterIds: [],
       solved: false,
       createdAt: now,
       updatedAt: now,
     })
   );
 
-  // Bob can read doubts and post a solution
+  // Bob can read doubts, upvote with his own UID, and post a solution with photo/video metadata
   await assertSucceeds(bobDb.collection("doubts").get());
+  await assertSucceeds(
+    bobDb.collection("doubts").doc("doubt_1").update({
+      upvoterIds: [BOB_UID],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Bob cannot forge someone else's UID in upvoterIds
+  await assertFails(
+    bobDb.collection("doubts").doc("doubt_1").update({
+      upvoterIds: [BOB_UID, "fake_uid"],
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  // Bob can remove his own upvote
+  await assertSucceeds(
+    bobDb.collection("doubts").doc("doubt_1").update({
+      upvoterIds: [],
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
   const solRef = bobDb.collection("doubtSolutions").doc("sol_1");
   await assertSucceeds(
     solRef.set({
@@ -375,6 +419,8 @@ test("Connect community doubts and solutions enforce auth, author ownership, and
       authorId: BOB_UID,
       authorName: "Bob",
       text: "For a thin hollow sphere, I = (2/3) M R^2 about any diameter.",
+      photoLocalPath: "",
+      videoLabel: "derivation_clip.mp4",
       createdAt: now,
     })
   );
@@ -383,7 +429,7 @@ test("Connect community doubts and solutions enforce auth, author ownership, and
   await assertFails(
     bobDb.collection("doubts").doc("doubt_1").update({
       solved: true,
-      updatedAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 200),
     })
   );
   await assertFails(bobDb.collection("doubts").doc("doubt_1").delete());
@@ -392,7 +438,7 @@ test("Connect community doubts and solutions enforce auth, author ownership, and
   await assertSucceeds(
     doubtRef.update({
       solved: true,
-      updatedAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 100),
     })
   );
   await assertSucceeds(solRef.delete());

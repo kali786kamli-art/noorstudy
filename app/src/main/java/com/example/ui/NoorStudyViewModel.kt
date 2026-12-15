@@ -85,6 +85,16 @@ data class NoorStudyUiState(
     val userName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
     val userEmail: String? = null,
     val userGoal: String = "",
+    val studentClass: String = "",
+    val studentAge: String = "",
+    val targetExam: String = "",
+    val subjects: String = UserProfileDoc.DEFAULT_SUBJECTS,
+    val pyqAutoTagEnabled: Boolean = true,
+    val pyqFocusRange: String = UserProfileDoc.DEFAULT_PYQ_RANGE,
+    val showStreakPublicly: Boolean = true,
+    val showClassPublicly: Boolean = true,
+    val notifyDoubtReplies: Boolean = true,
+    val notifyDailyStreak: Boolean = true,
     val isGuest: Boolean = false,
     val categories: List<NoteCategoryDoc> = emptyList(),
     val notes: List<StudyNoteDoc> = emptyList(),
@@ -256,6 +266,16 @@ class NoorStudyViewModel(
                 userName = displayName,
                 userEmail = email,
                 userGoal = goal,
+                studentClass = profile?.studentClass.orEmpty(),
+                studentAge = profile?.studentAge.orEmpty(),
+                targetExam = profile?.targetExam.orEmpty(),
+                subjects = profile?.subjects?.takeIf { it.isNotBlank() } ?: UserProfileDoc.DEFAULT_SUBJECTS,
+                pyqAutoTagEnabled = profile?.pyqAutoTagEnabled ?: true,
+                pyqFocusRange = profile?.pyqFocusRange?.takeIf { it.isNotBlank() } ?: UserProfileDoc.DEFAULT_PYQ_RANGE,
+                showStreakPublicly = profile?.showStreakPublicly ?: true,
+                showClassPublicly = profile?.showClassPublicly ?: true,
+                notifyDoubtReplies = profile?.notifyDoubtReplies ?: true,
+                notifyDailyStreak = profile?.notifyDailyStreak ?: true,
                 isGuest = isGuest,
                 categories = snapshot.categories,
                 notes = snapshot.notes,
@@ -387,15 +407,43 @@ class NoorStudyViewModel(
         }
     }
 
-    fun saveProfile(name: String, goal: String) {
+    fun saveProfile(
+        name: String,
+        studentClass: String,
+        studentAge: String,
+        targetExam: String,
+        subjects: String
+    ) {
         viewModelScope.launch {
-            repository.saveProfile(name, goal)
+            repository.saveProfile(name, studentClass, studentAge, targetExam, subjects)
                 .onSuccess {
                     emitMessage(R.string.msg_profile_saved)
                 }
                 .onFailure { error ->
                     syncErrorFlow.value = error.localizedMessage ?: "Failed to save profile."
                 }
+        }
+    }
+
+    fun updateAppPreferences(
+        pyqAutoTagEnabled: Boolean = uiState.value.pyqAutoTagEnabled,
+        pyqFocusRange: String = uiState.value.pyqFocusRange,
+        showStreakPublicly: Boolean = uiState.value.showStreakPublicly,
+        showClassPublicly: Boolean = uiState.value.showClassPublicly,
+        notifyDoubtReplies: Boolean = uiState.value.notifyDoubtReplies,
+        notifyDailyStreak: Boolean = uiState.value.notifyDailyStreak
+    ) {
+        viewModelScope.launch {
+            repository.updateAppPreferences(
+                pyqAutoTagEnabled = pyqAutoTagEnabled,
+                pyqFocusRange = pyqFocusRange,
+                showStreakPublicly = showStreakPublicly,
+                showClassPublicly = showClassPublicly,
+                notifyDoubtReplies = notifyDoubtReplies,
+                notifyDailyStreak = notifyDailyStreak
+            ).onFailure { error ->
+                syncErrorFlow.value = error.localizedMessage ?: "Failed to save settings."
+            }
         }
     }
 
@@ -591,9 +639,17 @@ class NoorStudyViewModel(
     ) {
         if (description.isBlank()) return
         viewModelScope.launch {
-            val authorName = uiState.value.userName
+            val state = uiState.value
+            val publicStreak = if (state.showStreakPublicly) state.streakStats.currentStreak else -1
+            val publicClass = if (state.showClassPublicly) {
+                state.studentClass.ifBlank { state.userGoal }
+            } else {
+                "Private"
+            }
             repository.postDoubt(
-                authorName = authorName,
+                authorName = state.userName,
+                authorStreak = publicStreak,
+                authorClass = publicClass,
                 subject = subject,
                 topic = topic,
                 description = description,
@@ -605,6 +661,15 @@ class NoorStudyViewModel(
             }.onFailure { error ->
                 syncErrorFlow.value = error.localizedMessage ?: "Failed to post doubt."
             }
+        }
+    }
+
+    fun toggleDoubtUpvote(doubt: StudyDoubtDoc) {
+        viewModelScope.launch {
+            repository.toggleDoubtUpvote(doubt.id, doubt.upvoterIds)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update upvote."
+                }
         }
     }
 
@@ -626,11 +691,16 @@ class NoorStudyViewModel(
         }
     }
 
-    fun addDoubtSolution(doubtId: String, text: String) {
+    fun addDoubtSolution(
+        doubtId: String,
+        text: String,
+        photoLocalPath: String = "",
+        videoLabel: String = ""
+    ) {
         if (text.isBlank()) return
         viewModelScope.launch {
             val authorName = uiState.value.userName
-            repository.addDoubtSolution(doubtId, authorName, text)
+            repository.addDoubtSolution(doubtId, authorName, text, photoLocalPath, videoLabel)
                 .onSuccess {
                     emitMessage(R.string.msg_solution_posted)
                 }

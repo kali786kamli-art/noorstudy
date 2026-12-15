@@ -35,10 +35,20 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         private const val KEY_SEEDED = "guest_seeded"
         private const val KEY_DISPLAY_NAME = "guest_display_name"
         private const val KEY_STUDY_GOAL = "guest_study_goal"
+        private const val KEY_STUDENT_CLASS = "guest_student_class"
+        private const val KEY_STUDENT_AGE = "guest_student_age"
+        private const val KEY_TARGET_EXAM = "guest_target_exam"
+        private const val KEY_SUBJECTS = "guest_subjects"
         private const val KEY_EVENT_NAME = "guest_event_name"
         private const val KEY_EVENT_DATE = "guest_event_date"
         private const val KEY_SOUND_ENABLED = "guest_sound_enabled"
         private const val KEY_HIJRI_OFFSET = "guest_hijri_offset"
+        private const val KEY_PYQ_AUTOTAG = "guest_pyq_autotag"
+        private const val KEY_PYQ_RANGE = "guest_pyq_range"
+        private const val KEY_SHOW_STREAK = "guest_show_streak"
+        private const val KEY_SHOW_CLASS = "guest_show_class"
+        private const val KEY_NOTIFY_REPLIES = "guest_notify_replies"
+        private const val KEY_NOTIFY_STREAK = "guest_notify_streak"
         private const val KEY_COUNTDOWNS_JSON = "guest_countdowns_json"
         private const val KEY_CHECKINS_SET = "guest_checkins_set"
         private const val KEY_CATEGORIES_JSON = "guest_categories_json"
@@ -150,11 +160,53 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         return Result.success(Unit)
     }
 
-    override suspend fun saveProfile(displayName: String, studyGoal: String): Result<Unit> {
+    override suspend fun saveProfile(
+        displayName: String,
+        studentClass: String,
+        studentAge: String,
+        targetExam: String,
+        subjects: String
+    ): Result<Unit> {
         val current = profileFlow.value ?: defaultProfile()
         val safeName = displayName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
-        val safeGoal = studyGoal.trim().take(120)
-        val updated = current.copy(displayName = safeName, studyGoal = safeGoal)
+        val safeClass = studentClass.trim().take(60)
+        val safeAge = studentAge.trim().take(12)
+        val safeExam = targetExam.trim().take(80)
+        val safeSubjects = subjects.trim().take(200)
+        val summaryGoal = listOf(safeClass, safeExam)
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+            .take(120)
+        val updated = current.copy(
+            displayName = safeName,
+            studyGoal = summaryGoal,
+            studentClass = safeClass,
+            studentAge = safeAge,
+            targetExam = safeExam,
+            subjects = safeSubjects
+        )
+        saveProfileToDisk(updated)
+        profileFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateAppPreferences(
+        pyqAutoTagEnabled: Boolean,
+        pyqFocusRange: String,
+        showStreakPublicly: Boolean,
+        showClassPublicly: Boolean,
+        notifyDoubtReplies: Boolean,
+        notifyDailyStreak: Boolean
+    ): Result<Unit> {
+        val current = profileFlow.value ?: defaultProfile()
+        val updated = current.copy(
+            pyqAutoTagEnabled = pyqAutoTagEnabled,
+            pyqFocusRange = pyqFocusRange.trim().take(40).ifEmpty { UserProfileDoc.DEFAULT_PYQ_RANGE },
+            showStreakPublicly = showStreakPublicly,
+            showClassPublicly = showClassPublicly,
+            notifyDoubtReplies = notifyDoubtReplies,
+            notifyDailyStreak = notifyDailyStreak
+        )
         saveProfileToDisk(updated)
         profileFlow.value = updated
         return Result.success(Unit)
@@ -359,6 +411,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
 
     override suspend fun postDoubt(
         authorName: String,
+        authorStreak: Int,
+        authorClass: String,
         subject: String,
         topic: String,
         description: String,
@@ -377,17 +431,42 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
             id = UUID.randomUUID().toString(),
             authorId = "guest",
             authorName = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME },
+            authorStreak = authorStreak.coerceIn(-1, 10000),
+            authorClass = authorClass.trim().take(60),
             subject = safeSubject,
             topic = topic.trim().take(100),
             description = cleanDesc,
             photoPreset = photoPreset.trim().take(60),
             photoLocalPath = photoLocalPath.trim().take(300),
             videoLabel = videoLabel.trim().take(120),
+            upvoterIds = emptyList(),
             solved = false,
             createdAt = now,
             updatedAt = now
         )
         val updated = listOf(doubt) + doubtsFlow.value
+        saveDoubtsToDisk(updated)
+        doubtsFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun toggleDoubtUpvote(
+        doubtId: String,
+        currentUpvoterIds: List<String>
+    ): Result<Unit> {
+        val now = Timestamp(Date())
+        val updated = doubtsFlow.value.map { item ->
+            if (item.id == doubtId) {
+                val next = if ("guest" in item.upvoterIds) {
+                    item.upvoterIds.filterNot { it == "guest" }
+                } else {
+                    item.upvoterIds + "guest"
+                }
+                item.copy(upvoterIds = next, updatedAt = now)
+            } else {
+                item
+            }
+        }
         saveDoubtsToDisk(updated)
         doubtsFlow.value = updated
         return Result.success(Unit)
@@ -416,7 +495,9 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     override suspend fun addDoubtSolution(
         doubtId: String,
         authorName: String,
-        text: String
+        text: String,
+        photoLocalPath: String,
+        videoLabel: String
     ): Result<Unit> {
         val cleanText = text.trim().take(2000)
         if (cleanText.isEmpty()) {
@@ -428,6 +509,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
             authorId = "guest",
             authorName = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME },
             text = cleanText,
+            photoLocalPath = photoLocalPath.trim().take(300),
+            videoLabel = videoLabel.trim().take(120),
             createdAt = Timestamp(Date())
         )
         val updated = doubtSolutionsFlow.value + solution
@@ -497,6 +580,11 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
             displayName = prefs.getString(KEY_DISPLAY_NAME, UserProfileDoc.DEFAULT_DISPLAY_NAME)
                 ?: UserProfileDoc.DEFAULT_DISPLAY_NAME,
             studyGoal = prefs.getString(KEY_STUDY_GOAL, "").orEmpty(),
+            studentClass = prefs.getString(KEY_STUDENT_CLASS, "").orEmpty(),
+            studentAge = prefs.getString(KEY_STUDENT_AGE, "").orEmpty(),
+            targetExam = prefs.getString(KEY_TARGET_EXAM, "").orEmpty(),
+            subjects = prefs.getString(KEY_SUBJECTS, UserProfileDoc.DEFAULT_SUBJECTS)
+                ?: UserProfileDoc.DEFAULT_SUBJECTS,
             email = null,
             eventName = prefs.getString(KEY_EVENT_NAME, UserProfileDoc.DEFAULT_EVENT_NAME)
                 ?: UserProfileDoc.DEFAULT_EVENT_NAME,
@@ -504,7 +592,14 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                 ?: UserProfileDoc.DEFAULT_EVENT_DATE,
             soundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true),
             defaultsSeeded = true,
-            hijriDayOffset = prefs.getInt(KEY_HIJRI_OFFSET, 0).coerceIn(-1, 1)
+            hijriDayOffset = prefs.getInt(KEY_HIJRI_OFFSET, 0).coerceIn(-1, 1),
+            pyqAutoTagEnabled = prefs.getBoolean(KEY_PYQ_AUTOTAG, true),
+            pyqFocusRange = prefs.getString(KEY_PYQ_RANGE, UserProfileDoc.DEFAULT_PYQ_RANGE)
+                ?: UserProfileDoc.DEFAULT_PYQ_RANGE,
+            showStreakPublicly = prefs.getBoolean(KEY_SHOW_STREAK, true),
+            showClassPublicly = prefs.getBoolean(KEY_SHOW_CLASS, true),
+            notifyDoubtReplies = prefs.getBoolean(KEY_NOTIFY_REPLIES, true),
+            notifyDailyStreak = prefs.getBoolean(KEY_NOTIFY_STREAK, true)
         )
 
         checkInsFlow.value = prefs.getStringSet(KEY_CHECKINS_SET, emptySet()).orEmpty().toSet()
@@ -521,22 +616,42 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         userId = "guest",
         displayName = UserProfileDoc.DEFAULT_DISPLAY_NAME,
         studyGoal = "",
+        studentClass = "",
+        studentAge = "",
+        targetExam = "",
+        subjects = UserProfileDoc.DEFAULT_SUBJECTS,
         email = null,
         eventName = UserProfileDoc.DEFAULT_EVENT_NAME,
         eventDateIso = UserProfileDoc.DEFAULT_EVENT_DATE,
         soundEnabled = true,
         defaultsSeeded = true,
-        hijriDayOffset = 0
+        hijriDayOffset = 0,
+        pyqAutoTagEnabled = true,
+        pyqFocusRange = UserProfileDoc.DEFAULT_PYQ_RANGE,
+        showStreakPublicly = true,
+        showClassPublicly = true,
+        notifyDoubtReplies = true,
+        notifyDailyStreak = true
     )
 
     private fun saveProfileToDisk(profile: UserProfileDoc) {
         prefs.edit()
             .putString(KEY_DISPLAY_NAME, profile.displayName)
             .putString(KEY_STUDY_GOAL, profile.studyGoal)
+            .putString(KEY_STUDENT_CLASS, profile.studentClass)
+            .putString(KEY_STUDENT_AGE, profile.studentAge)
+            .putString(KEY_TARGET_EXAM, profile.targetExam)
+            .putString(KEY_SUBJECTS, profile.subjects)
             .putString(KEY_EVENT_NAME, profile.eventName)
             .putString(KEY_EVENT_DATE, profile.eventDateIso)
             .putBoolean(KEY_SOUND_ENABLED, profile.soundEnabled)
             .putInt(KEY_HIJRI_OFFSET, profile.hijriDayOffset.coerceIn(-1, 1))
+            .putBoolean(KEY_PYQ_AUTOTAG, profile.pyqAutoTagEnabled)
+            .putString(KEY_PYQ_RANGE, profile.pyqFocusRange)
+            .putBoolean(KEY_SHOW_STREAK, profile.showStreakPublicly)
+            .putBoolean(KEY_SHOW_CLASS, profile.showClassPublicly)
+            .putBoolean(KEY_NOTIFY_REPLIES, profile.notifyDoubtReplies)
+            .putBoolean(KEY_NOTIFY_STREAK, profile.notifyDailyStreak)
             .apply()
     }
 
@@ -709,12 +824,15 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                     put("id", item.id)
                     put("authorId", item.authorId)
                     put("authorName", item.authorName)
+                    put("authorStreak", item.authorStreak)
+                    put("authorClass", item.authorClass)
                     put("subject", item.subject)
                     put("topic", item.topic)
                     put("description", item.description)
                     put("photoPreset", item.photoPreset)
                     put("photoLocalPath", item.photoLocalPath)
                     put("videoLabel", item.videoLabel)
+                    put("upvoterIds", JSONArray(item.upvoterIds))
                     put("solved", item.solved)
                     put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
                     put("updatedMs", item.updatedAt?.toDate()?.time ?: System.currentTimeMillis())
@@ -728,16 +846,28 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         val arr = JSONArray(raw)
         (0 until arr.length()).map { idx ->
             val obj = arr.getJSONObject(idx)
+            val upvotersArr = obj.optJSONArray("upvoterIds")
+            val upvoters = buildList {
+                if (upvotersArr != null) {
+                    for (i in 0 until upvotersArr.length()) {
+                        val v = upvotersArr.optString(i, "")
+                        if (v.isNotBlank()) add(v)
+                    }
+                }
+            }
             StudyDoubtDoc(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 authorId = obj.optString("authorId", "guest"),
                 authorName = obj.optString("authorName", UserProfileDoc.DEFAULT_DISPLAY_NAME),
+                authorStreak = obj.optInt("authorStreak", 0),
+                authorClass = obj.optString("authorClass", ""),
                 subject = obj.optString("subject", StudyDoubtDoc.SUBJECT_PHYSICS),
                 topic = obj.optString("topic", ""),
                 description = obj.optString("description", ""),
                 photoPreset = obj.optString("photoPreset", ""),
                 photoLocalPath = obj.optString("photoLocalPath", ""),
                 videoLabel = obj.optString("videoLabel", ""),
+                upvoterIds = upvoters,
                 solved = obj.optBoolean("solved", false),
                 createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis()))),
                 updatedAt = Timestamp(Date(obj.optLong("updatedMs", System.currentTimeMillis())))
@@ -755,6 +885,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                     put("authorId", item.authorId)
                     put("authorName", item.authorName)
                     put("text", item.text)
+                    put("photoLocalPath", item.photoLocalPath)
+                    put("videoLabel", item.videoLabel)
                     put("createdMs", item.createdAt?.toDate()?.time ?: System.currentTimeMillis())
                 }
             )
@@ -772,6 +904,8 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
                 authorId = obj.optString("authorId", "guest"),
                 authorName = obj.optString("authorName", UserProfileDoc.DEFAULT_DISPLAY_NAME),
                 text = obj.optString("text", ""),
+                photoLocalPath = obj.optString("photoLocalPath", ""),
+                videoLabel = obj.optString("videoLabel", ""),
                 createdAt = Timestamp(Date(obj.optLong("createdMs", System.currentTimeMillis())))
             )
         }

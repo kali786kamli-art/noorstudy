@@ -374,7 +374,12 @@ private fun NoorStudyRoot() {
             onToggleSound = viewModel::toggleSound,
             onSetSoundEnabled = viewModel::setSoundEnabled,
             onSaveProfile = viewModel::saveProfile,
+            onUpdatePreferences = viewModel::updateAppPreferences,
             onSignInClick = { updateGuestMode(false) },
+            onSwitchToGuest = {
+                updateGuestMode(true)
+                signOutUser(credentialManager, scope)
+            },
             onSignOut = {
                 updateGuestMode(false)
                 signOutUser(credentialManager, scope)
@@ -394,6 +399,7 @@ private fun NoorStudyRoot() {
             onToggleDailyStudyGoal = viewModel::toggleDailyStudyGoal,
             onDeleteDailyStudyGoal = viewModel::deleteDailyStudyGoal,
             onPostDoubt = viewModel::postDoubt,
+            onToggleDoubtUpvote = viewModel::toggleDoubtUpvote,
             onToggleDoubtSolved = viewModel::toggleDoubtSolved,
             onDeleteDoubt = viewModel::deleteDoubt,
             onAddDoubtSolution = viewModel::addDoubtSolution,

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,10 +38,14 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -48,6 +53,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,7 +78,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.DailyStudyGoalDoc
 import com.example.data.NoteCategoryDoc
+import com.example.data.StudyDoubtDoc
 import com.example.data.TodoTaskDoc
+import com.example.ui.components.GoldButton
 import com.example.ui.screens.AiChatDialog
 import com.example.ui.screens.ConnectScreen
 import com.example.ui.screens.HomeWorkspaceScreen
@@ -102,8 +110,23 @@ fun NoorStudyApp(
     onRingStudyBell: () -> Unit,
     onToggleSound: () -> Unit,
     onSetSoundEnabled: (Boolean) -> Unit,
-    onSaveProfile: (name: String, goal: String) -> Unit,
+    onSaveProfile: (
+        name: String,
+        studentClass: String,
+        studentAge: String,
+        targetExam: String,
+        subjects: String
+    ) -> Unit,
+    onUpdatePreferences: (
+        pyqAutoTagEnabled: Boolean,
+        pyqFocusRange: String,
+        showStreakPublicly: Boolean,
+        showClassPublicly: Boolean,
+        notifyDoubtReplies: Boolean,
+        notifyDailyStreak: Boolean
+    ) -> Unit,
     onSignInClick: () -> Unit,
+    onSwitchToGuest: () -> Unit,
     onSignOut: () -> Unit,
     onResetAllData: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -135,9 +158,10 @@ fun NoorStudyApp(
         photoLocalPath: String,
         videoLabel: String
     ) -> Unit,
+    onToggleDoubtUpvote: (StudyDoubtDoc) -> Unit,
     onToggleDoubtSolved: (doubtId: String, solved: Boolean) -> Unit,
     onDeleteDoubt: (String) -> Unit,
-    onAddDoubtSolution: (doubtId: String, text: String) -> Unit,
+    onAddDoubtSolution: (doubtId: String, text: String, photoLocalPath: String, videoLabel: String) -> Unit,
     onDeleteDoubtSolution: (String) -> Unit,
     onSendAiMessage: (String) -> Unit,
     onGenerateAiImage: (String) -> Unit,
@@ -153,6 +177,7 @@ fun NoorStudyApp(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAiChat by rememberSaveable { mutableStateOf(false) }
     var activeToolPanel by rememberSaveable { mutableStateOf<HomeToolPanel?>(null) }
+    var showAccountModal by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(messages) {
         messages.collect { resId ->
@@ -164,8 +189,11 @@ fun NoorStudyApp(
         }
     }
 
-    BackHandler(enabled = showAiChat || activeToolPanel != null || uiState.activeTab != NoorTab.HOME) {
+    BackHandler(
+        enabled = showAccountModal || showAiChat || activeToolPanel != null || uiState.activeTab != NoorTab.HOME
+    ) {
         when {
+            showAccountModal -> showAccountModal = false
             showAiChat -> showAiChat = false
             activeToolPanel != null -> activeToolPanel = null
             else -> onSelectTab(NoorTab.HOME)
@@ -195,7 +223,7 @@ fun NoorStudyApp(
                 isGuest = uiState.isGuest,
                 currentStreak = uiState.streakStats.currentStreak,
                 onClickStreakBadge = { activeToolPanel = HomeToolPanel.GOAL_STREAK },
-                onClickAccount = { onSelectTab(NoorTab.PROFILE) }
+                onClickAccount = { showAccountModal = true }
             )
         },
         bottomBar = {
@@ -303,6 +331,7 @@ fun NoorStudyApp(
                             doubts = uiState.doubts,
                             solutions = uiState.doubtSolutions,
                             onPostDoubt = onPostDoubt,
+                            onToggleDoubtUpvote = onToggleDoubtUpvote,
                             onToggleDoubtSolved = onToggleDoubtSolved,
                             onDeleteDoubt = onDeleteDoubt,
                             onAddSolution = onAddDoubtSolution,
@@ -312,12 +341,26 @@ fun NoorStudyApp(
                         NoorTab.PROFILE -> ProfileScreen(
                             userName = uiState.userName,
                             userEmail = uiState.userEmail,
-                            userGoal = uiState.userGoal,
+                            studentClass = uiState.studentClass,
+                            studentAge = uiState.studentAge,
+                            targetExam = uiState.targetExam,
+                            subjects = uiState.subjects,
+                            currentStreak = uiState.streakStats.currentStreak,
                             isGuest = uiState.isGuest,
                             soundEnabled = uiState.soundEnabled,
+                            hijriDayOffset = uiState.hijriDayOffset,
+                            pyqAutoTagEnabled = uiState.pyqAutoTagEnabled,
+                            pyqFocusRange = uiState.pyqFocusRange,
+                            showStreakPublicly = uiState.showStreakPublicly,
+                            showClassPublicly = uiState.showClassPublicly,
+                            notifyDoubtReplies = uiState.notifyDoubtReplies,
+                            notifyDailyStreak = uiState.notifyDailyStreak,
                             onSaveProfile = onSaveProfile,
                             onSetSoundEnabled = onSetSoundEnabled,
+                            onChangeHijriDayOffset = onChangeHijriDayOffset,
+                            onUpdatePreferences = onUpdatePreferences,
                             onSignInClick = onSignInClick,
+                            onSwitchToGuest = onSwitchToGuest,
                             onSignOut = onSignOut,
                             onResetAllData = onResetAllData
                         )
@@ -328,7 +371,29 @@ fun NoorStudyApp(
         }
     }
 
-    // Full-screen Clean Sheet Overlays for Calendar, Notes & PYQs, and Goal & Streak
+    // Account Switcher & Login Modal triggered from Top Header
+    if (showAccountModal) {
+        AccountSwitcherDialog(
+            userName = uiState.userName,
+            userEmail = uiState.userEmail,
+            isGuest = uiState.isGuest,
+            onSignInGoogle = {
+                showAccountModal = false
+                onSignInClick()
+            },
+            onSwitchToGuest = {
+                showAccountModal = false
+                onSwitchToGuest()
+            },
+            onOpenProfile = {
+                showAccountModal = false
+                onSelectTab(NoorTab.PROFILE)
+            },
+            onDismiss = { showAccountModal = false }
+        )
+    }
+
+    // Full-screen Clean Page Views with Top Back Button for Calendar, Notes & PYQs, and Goal & Streak
     activeToolPanel?.let { panel ->
         val panelTitle = when (panel) {
             HomeToolPanel.CALENDAR -> stringResource(R.string.block_calendar_title)
@@ -382,6 +447,7 @@ fun NoorStudyApp(
         }
     }
 
+    // Full-screen AI Page View with Top Back Button
     if (showAiChat) {
         AiChatDialog(
             activeSessionId = aiChatState.activeSessionId,
@@ -401,6 +467,135 @@ fun NoorStudyApp(
             onDismiss = { showAiChat = false }
         )
     }
+}
+
+@Composable
+private fun AccountSwitcherDialog(
+    userName: String,
+    userEmail: String?,
+    isGuest: Boolean,
+    onSignInGoogle: () -> Unit,
+    onSwitchToGuest: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardSurface,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = stringResource(R.string.account_modal_title),
+                color = colors.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.testTag("account_modal_title")
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.deepInset)
+                        .border(1.dp, colors.insetBorder, RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = userName,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isGuest) {
+                            stringResource(R.string.profile_guest_badge)
+                        } else {
+                            userEmail ?: stringResource(R.string.profile_private_sync_badge)
+                        },
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp
+                    )
+                }
+
+                if (isGuest) {
+                    GoldButton(
+                        onClick = onSignInGoogle,
+                        cornerRadius = 14.dp,
+                        minHeight = 46.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("modal_google_signin_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_sign_in_google),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onSwitchToGuest,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.buttonBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.buttonSurface,
+                            contentColor = colors.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 46.dp)
+                            .testTag("modal_switch_guest_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PersonOutline,
+                            contentDescription = null,
+                            tint = colors.gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.btn_switch_to_guest),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onOpenProfile,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.goldBadgeBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.goldBadgeFill,
+                        contentColor = colors.brandDeep
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .testTag("modal_open_profile_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.account_modal_open_profile),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(R.string.cd_close),
+                    color = colors.textSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    )
 }
 
 @Composable

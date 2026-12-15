@@ -12,19 +12,33 @@ data class UserProfileDoc(
     val userId: String = "",
     val displayName: String = DEFAULT_DISPLAY_NAME,
     val studyGoal: String = "",
+    val studentClass: String = "",
+    val studentAge: String = "",
+    val targetExam: String = "",
+    val subjects: String = DEFAULT_SUBJECTS,
     val email: String? = null,
     val eventName: String = DEFAULT_EVENT_NAME,
     val eventDateIso: String = DEFAULT_EVENT_DATE,
     val soundEnabled: Boolean = true,
     val defaultsSeeded: Boolean = false,
     val hijriDayOffset: Int = 0,
+    val pyqAutoTagEnabled: Boolean = true,
+    val pyqFocusRange: String = DEFAULT_PYQ_RANGE,
+    val showStreakPublicly: Boolean = true,
+    val showClassPublicly: Boolean = true,
+    val notifyDoubtReplies: Boolean = true,
+    val notifyDailyStreak: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     companion object {
         const val DEFAULT_DISPLAY_NAME = "Student"
-        const val DEFAULT_EVENT_NAME = "Ramazan Countdown"
+        const val DEFAULT_EVENT_NAME = "Board Exam Countdown"
         const val DEFAULT_EVENT_DATE = "2027-02-08T00:00:00"
+        const val DEFAULT_SUBJECTS = "Physics, Chemistry, Math, CS"
+        const val DEFAULT_PYQ_RANGE = "Last 5 Yrs"
+
+        val PYQ_RANGE_OPTIONS = listOf("Last 5 Yrs", "Last 10 Yrs", "Topic-Wise")
     }
 }
 
@@ -111,12 +125,15 @@ data class StudyDoubtDoc(
     @DocumentId val id: String = "",
     val authorId: String = "",
     val authorName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
+    val authorStreak: Int = 0,
+    val authorClass: String = "",
     val subject: String = SUBJECT_PHYSICS,
     val topic: String = "",
     val description: String = "",
     val photoPreset: String = "",
     val photoLocalPath: String = "",
     val videoLabel: String = "",
+    val upvoterIds: List<String> = emptyList(),
     val solved: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -145,5 +162,7 @@ data class DoubtSolutionDoc(
     val authorId: String = "",
     val authorName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
     val text: String = "",
+    val photoLocalPath: String = "",
+    val videoLabel: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )

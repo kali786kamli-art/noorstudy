@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddComment
@@ -155,148 +158,136 @@ fun AiChatDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.canvasBottom.copy(alpha = 0.72f))
-                .imePadding()
-                .padding(horizontal = 12.dp, vertical = 20.dp),
-            contentAlignment = Alignment.Center
+                .testTag("ai_chat_dialog"),
+            color = colors.canvasTop
         ) {
-            Surface(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .fillMaxHeight(0.88f)
-                    .testTag("ai_chat_dialog"),
-                shape = RoundedCornerShape(24.dp),
-                color = colors.canvasTop,
-                border = BorderStroke(1.dp, colors.heroBorder)
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Header with History, New Chat, Delete Chat, Close
+                // Full-Screen Header with Top Back Button, History, New Chat, Delete Chat
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.barSurface)
+                        .padding(start = 6.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(colors.heroTop, colors.barSurface)
-                                )
-                            )
-                            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("close_ai_chat_button")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(colors.goldBadgeFill)
-                                    .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(11.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = colors.gold,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (showHistory) {
-                                        stringResource(R.string.ai_chat_history_title)
-                                    } else {
-                                        stringResource(R.string.ai_chat_title)
-                                    },
-                                    color = colors.textPrimary,
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = stringResource(R.string.ai_chat_subtitle),
-                                    color = colors.textSecondary,
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back_home),
+                                tint = colors.textPrimary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(colors.goldBadgeFill)
+                                .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(11.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.gold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (showHistory) {
+                                    stringResource(R.string.ai_chat_history_title)
+                                } else {
+                                    stringResource(R.string.ai_chat_title)
+                                },
+                                color = colors.textPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.ai_chat_subtitle),
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { showHistory = !showHistory },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("ai_history_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = stringResource(R.string.cd_ai_history),
+                                tint = if (showHistory) colors.gold else colors.textSecondary,
+                                modifier = Modifier.size(21.dp)
+                            )
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { showHistory = !showHistory },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .testTag("ai_history_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.History,
-                                    contentDescription = stringResource(R.string.cd_ai_history),
-                                    tint = if (showHistory) colors.gold else colors.textSecondary,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
+                        IconButton(
+                            onClick = {
+                                showHistory = false
+                                onNewChat()
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("ai_new_chat_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddComment,
+                                contentDescription = stringResource(R.string.cd_ai_new_chat),
+                                tint = colors.gold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
 
+                        if (!showHistory && messages.isNotEmpty()) {
                             IconButton(
-                                onClick = {
-                                    showHistory = false
-                                    onNewChat()
-                                },
+                                onClick = { showDeleteCurrentConfirm = true },
                                 enabled = !isLoading,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .testTag("ai_new_chat_button")
+                                    .testTag("ai_delete_chat_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.AddComment,
-                                    contentDescription = stringResource(R.string.cd_ai_new_chat),
-                                    tint = colors.gold,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            if (!showHistory && messages.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { showDeleteCurrentConfirm = true },
-                                    enabled = !isLoading,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .testTag("ai_delete_chat_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = stringResource(R.string.cd_ai_delete_chat),
-                                        tint = colors.danger,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .testTag("close_ai_chat_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.cd_close),
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(22.dp)
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = stringResource(R.string.cd_ai_delete_chat),
+                                    tint = colors.danger,
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
                     }
+                }
 
-                    HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
+                HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
 
                     if (showHistory) {
                         // Saved Chat Sessions Panel
@@ -607,7 +598,6 @@ fun AiChatDialog(
                                     },
                                     modifier = Modifier.size(20.dp)
                                 )
-                            }
                         }
                     }
                 }

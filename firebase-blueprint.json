@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private per-user profile, main countdown settings, and study bell preferences.",
+      "description": "Private per-user student profile, countdown settings, PYQ, privacy, and notification preferences.",
       "type": "object",
       "properties": {
         "userId": {
@@ -15,7 +15,23 @@
         },
         "studyGoal": {
           "type": "string",
-          "description": "User study goal text (0 to 120 characters)."
+          "description": "Optional summary study goal text (0 to 120 characters)."
+        },
+        "studentClass": {
+          "type": "string",
+          "description": "Student class or grade (0 to 60 characters)."
+        },
+        "studentAge": {
+          "type": "string",
+          "description": "Student age text (0 to 12 characters)."
+        },
+        "targetExam": {
+          "type": "string",
+          "description": "Target exam name (0 to 80 characters)."
+        },
+        "subjects": {
+          "type": "string",
+          "description": "Comma-separated study subjects (0 to 200 characters)."
         },
         "email": {
           "type": "string",
@@ -23,7 +39,7 @@
         },
         "eventName": {
           "type": "string",
-          "description": "Main countdown title such as Ramazan Countdown (1 to 80 characters)."
+          "description": "Main countdown title (1 to 80 characters)."
         },
         "eventDateIso": {
           "type": "string",
@@ -40,6 +56,30 @@
         "hijriDayOffset": {
           "type": "integer",
           "description": "Optional Hijri calendar moon-sighting day adjustment (-1, 0, or 1)."
+        },
+        "pyqAutoTagEnabled": {
+          "type": "boolean",
+          "description": "Whether Past Year Questions are auto-tagged in Notes & PYQs."
+        },
+        "pyqFocusRange": {
+          "type": "string",
+          "description": "Preferred PYQ focus range (Last 5 Yrs, Last 10 Yrs, Topic-Wise)."
+        },
+        "showStreakPublicly": {
+          "type": "boolean",
+          "description": "Whether to show the user's streak on Connect doubt profile popups."
+        },
+        "showClassPublicly": {
+          "type": "boolean",
+          "description": "Whether to show the user's class on Connect doubt profile popups."
+        },
+        "notifyDoubtReplies": {
+          "type": "boolean",
+          "description": "Whether doubt reply notifications are enabled."
+        },
+        "notifyDailyStreak": {
+          "type": "boolean",
+          "description": "Whether daily streak reminders are enabled."
         },
         "createdAt": {
           "type": "string",
@@ -69,234 +109,97 @@
       "description": "Additional private countdown event owned by the user.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner UID matching parent userId."
-        },
-        "name": {
-          "type": "string",
-          "description": "Countdown event name (1 to 80 characters)."
-        },
-        "targetDateIso": {
-          "type": "string",
-          "description": "Target local ISO datetime yyyy-MM-ddTHH:mm:ss."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "targetDateIso": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "name",
-        "targetDateIso",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "name", "targetDateIso", "createdAt", "updatedAt"]
     },
     "StudyCheckIn": {
       "title": "StudyCheckIn",
       "description": "Daily study bell completion record keyed by YYYY-MM-DD.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner UID matching parent userId."
-        },
-        "dateKey": {
-          "type": "string",
-          "description": "Calendar date string YYYY-MM-DD matching document ID."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "dateKey",
-        "createdAt"
-      ]
+      "required": ["userId", "dateKey", "createdAt"]
     },
     "NoteCategory": {
       "title": "NoteCategory",
       "description": "Private notepad folder/category owned by the user.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner UID matching parent userId."
-        },
-        "name": {
-          "type": "string",
-          "description": "Category display name (1 to 40 characters)."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "name",
-        "createdAt"
-      ]
+      "required": ["userId", "name", "createdAt"]
     },
     "StudyNote": {
       "title": "StudyNote",
       "description": "Private study note stored under a user category.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner UID matching parent userId."
-        },
-        "category": {
-          "type": "string",
-          "description": "Category name for this note (1 to 40 characters)."
-        },
-        "title": {
-          "type": "string",
-          "description": "Optional note title (0 to 100 characters)."
-        },
-        "text": {
-          "type": "string",
-          "description": "Note body content (0 to 5000 characters)."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "category",
-        "title",
-        "text",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "category", "title", "text", "createdAt", "updatedAt"]
     },
     "TodoTask": {
       "title": "TodoTask",
       "description": "Date-linked digital study To-Do task with category, priority, and optional reminder time.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner UID matching parent userId."
-        },
-        "dateKey": {
-          "type": "string",
-          "description": "Gregorian calendar date key YYYY-MM-DD."
-        },
-        "title": {
-          "type": "string",
-          "description": "Task title (1 to 120 characters)."
-        },
-        "category": {
-          "type": "string",
-          "description": "Subject or category tag (1 to 40 characters)."
-        },
-        "priority": {
-          "type": "string",
-          "description": "Priority level: HIGH, MEDIUM, or LOW."
-        },
-        "reminderTime": {
-          "type": "string",
-          "description": "Optional reminder display time (0 to 20 characters)."
-        },
-        "completed": {
-          "type": "boolean",
-          "description": "Whether the task is completed."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "priority": { "type": "string" },
+        "reminderTime": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "dateKey",
-        "title",
-        "category",
-        "priority",
-        "reminderTime",
-        "completed",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "dateKey", "title", "category", "priority", "reminderTime", "completed", "createdAt", "updatedAt"]
     },
     "DailyStudyGoal": {
       "title": "DailyStudyGoal",
       "description": "Recurring daily study goal that resets automatically each calendar day.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner UID matching parent userId."
-        },
-        "title": {
-          "type": "string",
-          "description": "Goal title (1 to 100 characters)."
-        },
-        "completedDateKey": {
-          "type": "string",
-          "description": "Empty string or YYYY-MM-DD date key when last ticked."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "completedDateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "title",
-        "completedDateKey",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "title", "completedDateKey", "createdAt", "updatedAt"]
     },
     "StudyDoubt": {
       "title": "StudyDoubt",
-      "description": "Shared community study doubt posted in Connect with subject, topic, description, and optional media metadata.",
+      "description": "Shared peer-to-peer study doubt posted in Connect with sender basic profile snapshot, upvotes, and optional media.",
       "type": "object",
       "properties": {
-        "authorId": { "type": "string", "description": "Authenticated author UID." },
-        "authorName": { "type": "string", "description": "Author display name (1 to 60 characters)." },
-        "subject": { "type": "string", "description": "Subject: Physics, Chemistry, Math, or CS." },
-        "topic": { "type": "string", "description": "Topic or chapter (0 to 100 characters)." },
-        "description": { "type": "string", "description": "Detailed doubt description (1 to 2000 characters)." },
-        "photoPreset": { "type": "string", "description": "Optional diagram preset label (0 to 60 characters)." },
-        "photoLocalPath": { "type": "string", "description": "Optional local photo reference (0 to 300 characters)." },
-        "videoLabel": { "type": "string", "description": "Optional short video label (0 to 120 characters)." },
-        "solved": { "type": "boolean", "description": "Whether the author marked the doubt as solved." },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorStreak": { "type": "integer", "description": "Sender streak days snapshot (-1 if hidden by privacy)." },
+        "authorClass": { "type": "string", "description": "Sender class snapshot (0 to 60 characters)." },
+        "subject": { "type": "string" },
+        "topic": { "type": "string" },
+        "description": { "type": "string" },
+        "photoPreset": { "type": "string" },
+        "photoLocalPath": { "type": "string" },
+        "videoLabel": { "type": "string" },
+        "upvoterIds": { "type": "array", "items": { "type": "string" } },
+        "solved": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -316,77 +219,55 @@
     },
     "DoubtSolution": {
       "title": "DoubtSolution",
-      "description": "Community solution reply linked to a StudyDoubt by doubtId.",
+      "description": "Community solution reply linked to a StudyDoubt by doubtId with optional photo or video attachment.",
       "type": "object",
       "properties": {
-        "doubtId": { "type": "string", "description": "Target StudyDoubt document ID." },
-        "authorId": { "type": "string", "description": "Authenticated solver UID." },
-        "authorName": { "type": "string", "description": "Solver display name (1 to 60 characters)." },
-        "text": { "type": "string", "description": "Solution explanation (1 to 2000 characters)." },
+        "doubtId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "photoLocalPath": { "type": "string" },
+        "videoLabel": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "doubtId",
-        "authorId",
-        "authorName",
-        "text",
-        "createdAt"
-      ]
+      "required": ["doubtId", "authorId", "authorName", "text", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserProfile"
-      },
-      "description": "Private user profile, main countdown target, and preferences."
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile, countdown target, and preferences."
     },
     "/users/{userId}/countdowns/{countdownId}": {
-      "schema": {
-        "$ref": "#/entities/CountdownEvent"
-      },
+      "schema": { "$ref": "#/entities/CountdownEvent" },
       "description": "User's private extra countdown events."
     },
     "/users/{userId}/checkIns/{dateKey}": {
-      "schema": {
-        "$ref": "#/entities/StudyCheckIn"
-      },
+      "schema": { "$ref": "#/entities/StudyCheckIn" },
       "description": "User's private daily study bell check-ins."
     },
     "/users/{userId}/categories/{categoryId}": {
-      "schema": {
-        "$ref": "#/entities/NoteCategory"
-      },
+      "schema": { "$ref": "#/entities/NoteCategory" },
       "description": "User's private notepad categories."
     },
     "/users/{userId}/notes/{noteId}": {
-      "schema": {
-        "$ref": "#/entities/StudyNote"
-      },
+      "schema": { "$ref": "#/entities/StudyNote" },
       "description": "User's private study notes."
     },
     "/users/{userId}/todos/{todoId}": {
-      "schema": {
-        "$ref": "#/entities/TodoTask"
-      },
+      "schema": { "$ref": "#/entities/TodoTask" },
       "description": "User's private date-linked To-Do tasks."
     },
     "/users/{userId}/studyGoals/{goalId}": {
-      "schema": {
-        "$ref": "#/entities/DailyStudyGoal"
-      },
+      "schema": { "$ref": "#/entities/DailyStudyGoal" },
       "description": "User's private recurring daily study goals."
     },
     "/doubts/{doubtId}": {
-      "schema": {
-        "$ref": "#/entities/StudyDoubt"
-      },
-      "description": "Shared Connect community doubts posted by signed-in students."
+      "schema": { "$ref": "#/entities/StudyDoubt" },
+      "description": "Shared Connect peer-to-peer doubts posted by signed-in students."
     },
     "/doubtSolutions/{solutionId}": {
-      "schema": {
-        "$ref": "#/entities/DoubtSolution"
-      },
+      "schema": { "$ref": "#/entities/DoubtSolution" },
       "description": "Shared Connect solutions replying to community doubts."
     }
   }
