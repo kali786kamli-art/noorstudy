@@ -86,6 +86,15 @@ class ExampleUnitTest {
                 assetName = "noorstudy.apk"
             )
         )
+        assertEquals(
+            38,
+            com.example.update.AppUpdateManager.parseRemoteBuildNumber(
+                tagName = "debug-apk-build-18-1",
+                releaseTitle = "Debug APK Build #18",
+                assetName = "noorstudy-debug-build-18.apk",
+                releaseNotes = "- Version Code: 38\n- Build Number: #18"
+            )
+        )
         assertTrue(com.example.update.AppUpdateManager.isTrustedGitHubUrl("https://github.com/kali786kamli-art/noorstudy/releases/download/tag/app.apk"))
         assertTrue(com.example.update.AppUpdateManager.isTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
         assertTrue(!com.example.update.AppUpdateManager.isTrustedGitHubUrl("http://github.com/insecure.apk"))

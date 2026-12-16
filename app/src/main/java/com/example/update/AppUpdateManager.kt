@@ -127,7 +127,8 @@ object AppUpdateManager {
             val remoteBuildNumber = parseRemoteBuildNumber(
                 tagName = tagName,
                 releaseTitle = title,
-                assetName = assetName
+                assetName = assetName,
+                releaseNotes = releaseNotes
             ) ?: return null
 
             if (remoteBuildNumber <= currentVersionCode) {
@@ -151,8 +152,18 @@ object AppUpdateManager {
     internal fun parseRemoteBuildNumber(
         tagName: String,
         releaseTitle: String,
-        assetName: String
+        assetName: String,
+        releaseNotes: String = ""
     ): Int? {
+        val explicitVersionCode = Regex("""Version\s*Code\s*:\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(releaseNotes)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+        if (explicitVersionCode != null && explicitVersionCode > 0) {
+            return explicitVersionCode
+        }
+
         val primaryPatterns = listOf(
             Regex("""debug-apk-build-(\d+)""", RegexOption.IGNORE_CASE) to tagName,
             Regex("""debug-build-(\d+)\.apk""", RegexOption.IGNORE_CASE) to assetName,

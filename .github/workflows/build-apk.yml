@@ -149,6 +149,12 @@ jobs:
 
           if [ -n "${ANDROID_HOME:-}" ] && [ -d "${ANDROID_HOME}/build-tools" ]; then
             LATEST_BT="$(ls -d "${ANDROID_HOME}"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$LATEST_BT" ] && [ -x "${LATEST_BT}/zipalign" ]; then
+              "${LATEST_BT}/zipalign" -c -v 4 "$EXPECTED_APK" >/dev/null
+            fi
+            if [ -n "$LATEST_BT" ] && [ -x "${LATEST_BT}/aapt2" ]; then
+              "${LATEST_BT}/aapt2" dump badging "$EXPECTED_APK" | head -n 5
+            fi
             if [ -n "$LATEST_BT" ] && [ -x "${LATEST_BT}/apksigner" ]; then
               "${LATEST_BT}/apksigner" verify --verbose --print-certs "$EXPECTED_APK"
             fi
@@ -218,6 +224,7 @@ jobs:
             exit 1
           fi
 
+          APK_VERSION_CODE="$((GITHUB_RUN_NUMBER + 20))"
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
 
@@ -227,6 +234,7 @@ jobs:
           RELEASE_NOTES="$(cat <<EOF
           Automatically generated debug APK built by GitHub Actions.
 
+          - Version Code: ${APK_VERSION_CODE}
           - Workflow Run Number: ${GITHUB_RUN_NUMBER}
           - Workflow Run Attempt: ${GITHUB_RUN_ATTEMPT}
           - Source Commit SHA: ${GITHUB_SHA}
