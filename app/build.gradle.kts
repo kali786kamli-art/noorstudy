@@ -14,7 +14,7 @@ android {
 
   defaultConfig {
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 0 }
-    val resolvedVersionCode = 20 + (ciRunNumber ?: 0)
+    val resolvedVersionCode = 25 + (ciRunNumber ?: 0)
     applicationId = "com.aistudio.noorstudy.qwmzkp"
     minSdk = 24
     targetSdk = 36

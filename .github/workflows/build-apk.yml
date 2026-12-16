@@ -224,7 +224,7 @@ jobs:
             exit 1
           fi
 
-          APK_VERSION_CODE="$((GITHUB_RUN_NUMBER + 20))"
+          APK_VERSION_CODE="$((GITHUB_RUN_NUMBER + 25))"
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
 
