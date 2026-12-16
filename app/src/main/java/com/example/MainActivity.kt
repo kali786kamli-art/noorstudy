@@ -81,6 +81,7 @@ import com.example.ui.components.HeroEmeraldCard
 import com.example.ui.screens.AuthScreen
 import com.example.ui.theme.NoorStudyTheme
 import com.example.ui.theme.NoorStudyThemeTokens
+import com.example.update.ApkCompatibilityResult
 import com.example.update.AppUpdateManager
 import com.example.update.GitHubReleaseUpdate
 import com.example.update.UpdateDialogState
@@ -89,7 +90,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private const val TAG = "MainActivity"
@@ -180,14 +183,48 @@ private fun NoorStudyRoot() {
                         )
                     }
                 )
-                val canInstall = AppUpdateManager.canInstallPackages(appContext)
-                updateDialogState = UpdateDialogState.ReadyToInstall(
-                    update = update,
-                    apkFile = apkFile,
-                    needsInstallPermission = !canInstall
-                )
-                if (canInstall) {
-                    AppUpdateManager.launchApkInstaller(context, apkFile)
+                val compatibility = withContext(Dispatchers.IO) {
+                    AppUpdateManager.verifyDownloadedApk(appContext, apkFile)
+                }
+                when (compatibility) {
+                    ApkCompatibilityResult.CORRUPT_OR_INVALID -> {
+                        runCatching { apkFile.delete() }
+                        updateDialogState = UpdateDialogState.Error(
+                            update = update,
+                            message = appContext.getString(R.string.update_corrupt_apk_error)
+                        )
+                    }
+
+                    ApkCompatibilityResult.VERSION_DOWNGRADE -> {
+                        runCatching { apkFile.delete() }
+                        updateDialogState = UpdateDialogState.Error(
+                            update = update,
+                            message = appContext.getString(R.string.update_version_downgrade_error)
+                        )
+                    }
+
+                    ApkCompatibilityResult.SIGNATURE_MISMATCH -> {
+                        val canInstall = AppUpdateManager.canInstallPackages(appContext)
+                        updateDialogState = UpdateDialogState.ReadyToInstall(
+                            update = update,
+                            apkFile = apkFile,
+                            needsInstallPermission = !canInstall,
+                            signatureMismatch = true
+                        )
+                    }
+
+                    ApkCompatibilityResult.COMPATIBLE -> {
+                        val canInstall = AppUpdateManager.canInstallPackages(appContext)
+                        updateDialogState = UpdateDialogState.ReadyToInstall(
+                            update = update,
+                            apkFile = apkFile,
+                            needsInstallPermission = !canInstall,
+                            signatureMismatch = false
+                        )
+                        if (canInstall) {
+                            AppUpdateManager.launchApkInstaller(context, apkFile)
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -550,12 +587,12 @@ private fun UpdateAvailableDialog(
 
                     is UpdateDialogState.ReadyToInstall -> {
                         Text(
-                            text = if (state.needsInstallPermission) {
-                                stringResource(R.string.update_permission_needed_body)
-                            } else {
-                                stringResource(R.string.update_ready_install_body)
+                            text = when {
+                                state.signatureMismatch -> stringResource(R.string.update_signature_mismatch_body)
+                                state.needsInstallPermission -> stringResource(R.string.update_permission_needed_body)
+                                else -> stringResource(R.string.update_ready_install_body)
                             },
-                            color = colors.textBody,
+                            color = if (state.signatureMismatch) colors.amber else colors.textBody,
                             fontSize = 14.sp,
                             lineHeight = 20.sp
                         )

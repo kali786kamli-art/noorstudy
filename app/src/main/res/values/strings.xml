@@ -187,6 +187,9 @@
     <string name="update_downloading_indeterminate">Downloading update APK…</string>
     <string name="update_ready_install_title">Update Downloaded</string>
     <string name="update_ready_install_body">Tap Install APK to apply the latest version of NoorStudy.</string>
+    <string name="update_signature_mismatch_body">Your currently installed older build used a temporary test key. Please uninstall the old app once to install this update — after this, all future updates will install directly without deleting your app.</string>
+    <string name="update_corrupt_apk_error">Downloaded APK appears corrupted or incomplete. Please retry.</string>
+    <string name="update_version_downgrade_error">This APK has an older version number than your installed build.</string>
     <string name="update_permission_needed_body">Allow NoorStudy to install updates in Android settings, then return and tap Install APK.</string>
     <string name="update_action_open_settings">Allow &amp; Open Settings</string>
     <string name="update_action_install_apk">Install APK</string>

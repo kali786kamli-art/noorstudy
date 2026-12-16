@@ -60,7 +60,7 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      - name: Create temporary debug keystore
+      - name: Restore shared debug keystore
         shell: bash
         run: |
           set -euo pipefail
@@ -71,24 +71,39 @@ jobs:
           fi
 
           if [ ! -f "./debug.keystore" ]; then
-            "$KEYTOOL_BIN" -genkeypair \
-              -keystore "./debug.keystore" \
-              -storepass "android" \
-              -alias "androiddebugkey" \
-              -keypass "android" \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg "RSA" \
-              -keysize 2048 \
-              -validity 10000 \
-              -noprompt
+            if [ -f "./debug.keystore.base64" ]; then
+              echo "Restoring shared debug keystore from debug.keystore.base64..."
+              if base64 --help >/dev/null 2>&1; then
+                base64 -d ./debug.keystore.base64 > ./debug.keystore
+              else
+                python3 -c "import base64, pathlib; pathlib.Path('debug.keystore').write_bytes(base64.b64decode(pathlib.Path('debug.keystore.base64').read_text()))"
+              fi
+            else
+              echo "debug.keystore.base64 not found; generating fallback debug keystore..."
+              "$KEYTOOL_BIN" -genkeypair \
+                -keystore "./debug.keystore" \
+                -storepass "android" \
+                -alias "androiddebugkey" \
+                -keypass "android" \
+                -dname "CN=Android Debug,O=Android,C=US" \
+                -keyalg "RSA" \
+                -keysize 2048 \
+                -validity 10000 \
+                -noprompt
+            fi
           fi
 
-          if [ ! -f "./debug.keystore" ]; then
-            echo "::error::Temporary debug keystore could not be created."
+          if [ ! -f "./debug.keystore" ] || [ ! -s "./debug.keystore" ]; then
+            echo "::error::Shared debug keystore is missing or empty."
             exit 1
           fi
 
-          echo "Temporary debug keystore verified."
+          "$KEYTOOL_BIN" -list -v \
+            -keystore "./debug.keystore" \
+            -storepass "android" \
+            -alias "androiddebugkey" | grep -E "Alias name|SHA1|SHA256" || true
+
+          echo "Shared debug keystore verified."
 
       - name: Build debug APK
         shell: bash
@@ -126,6 +141,17 @@ jobs:
           if [[ "$EXPECTED_APK" != *.apk ]]; then
             echo "::error::Expected debug APK does not have a .apk extension: ${EXPECTED_APK}"
             exit 1
+          fi
+
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -tq "$EXPECTED_APK" >/dev/null
+          fi
+
+          if [ -n "${ANDROID_HOME:-}" ] && [ -d "${ANDROID_HOME}/build-tools" ]; then
+            LATEST_BT="$(ls -d "${ANDROID_HOME}"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$LATEST_BT" ] && [ -x "${LATEST_BT}/apksigner" ]; then
+              "${LATEST_BT}/apksigner" verify --verbose --print-certs "$EXPECTED_APK"
+            fi
           fi
 
           echo "Verified debug APK: ${EXPECTED_APK}"
@@ -205,8 +231,8 @@ jobs:
           - Workflow Run Attempt: ${GITHUB_RUN_ATTEMPT}
           - Source Commit SHA: ${GITHUB_SHA}
           - Purpose: Intended for testing only
-          - Release Type: Debug build (not a Play Store production release)
-          - Signing: Signed only with a temporary debug keystore
+          - Release Type: Debug build (supports seamless in-place updates)
+          - Signing: Signed with the shared repository debug keystore
           EOF
           )"
 

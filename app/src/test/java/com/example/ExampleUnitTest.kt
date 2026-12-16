@@ -90,6 +90,11 @@ class ExampleUnitTest {
         assertTrue(com.example.update.AppUpdateManager.isTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
         assertTrue(!com.example.update.AppUpdateManager.isTrustedGitHubUrl("http://github.com/insecure.apk"))
         assertTrue(!com.example.update.AppUpdateManager.isTrustedGitHubUrl("https://evil.example.com/fake.apk"))
+
+        assertTrue(com.example.update.AppUpdateManager.hasValidApkMagicBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04)))
+        assertTrue(!com.example.update.AppUpdateManager.hasValidApkMagicBytes("<!DO".toByteArray()))
+        assertTrue(com.example.update.AppUpdateManager.haveMatchingCertificates(setOf("abc123"), setOf("abc123")))
+        assertTrue(!com.example.update.AppUpdateManager.haveMatchingCertificates(setOf("abc123"), setOf("def456")))
     }
 
     @Test

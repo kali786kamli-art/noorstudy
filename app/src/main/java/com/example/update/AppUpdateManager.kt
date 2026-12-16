@@ -1,7 +1,10 @@
 package com.example.update
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -17,6 +20,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 
 private const val TAG = "AppUpdateManager"
 private const val LATEST_RELEASE_API_URL =
@@ -45,13 +49,21 @@ sealed interface UpdateDialogState {
     data class ReadyToInstall(
         val update: GitHubReleaseUpdate,
         val apkFile: File,
-        val needsInstallPermission: Boolean
+        val needsInstallPermission: Boolean,
+        val signatureMismatch: Boolean = false
     ) : UpdateDialogState
 
     data class Error(
         val update: GitHubReleaseUpdate,
         val message: String
     ) : UpdateDialogState
+}
+
+enum class ApkCompatibilityResult {
+    COMPATIBLE,
+    SIGNATURE_MISMATCH,
+    VERSION_DOWNGRADE,
+    CORRUPT_OR_INVALID
 }
 
 object AppUpdateManager {
@@ -255,8 +267,8 @@ object AppUpdateManager {
                 }
             }
 
-            if (partFile.length() <= 0L) {
-                throw IllegalStateException("Downloaded APK file was empty.")
+            if (partFile.length() <= 0L || !hasValidApkMagicHeader(partFile)) {
+                throw IllegalStateException("Downloaded file is not a valid APK package.")
             }
 
             if (targetFile.exists()) targetFile.delete()
@@ -302,12 +314,123 @@ object AppUpdateManager {
         }.getOrDefault(false)
     }
 
+    internal fun hasValidApkMagicHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 4L) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val header = ByteArray(4)
+                val read = input.read(header)
+                read == 4 && hasValidApkMagicBytes(header)
+            }
+        }.getOrDefault(false)
+    }
+
+    internal fun hasValidApkMagicBytes(header: ByteArray): Boolean {
+        return header.size >= 4 &&
+            header[0] == 0x50.toByte() && // 'P'
+            header[1] == 0x4B.toByte() && // 'K'
+            header[2] == 0x03.toByte() &&
+            header[3] == 0x04.toByte()
+    }
+
+    internal fun haveMatchingCertificates(
+        installedDigests: Set<String>,
+        archiveDigests: Set<String>
+    ): Boolean {
+        if (installedDigests.isEmpty() || archiveDigests.isEmpty()) return true
+        return installedDigests.intersect(archiveDigests).isNotEmpty()
+    }
+
+    @Suppress("DEPRECATION")
+    fun verifyDownloadedApk(context: Context, apkFile: File): ApkCompatibilityResult {
+        if (!hasValidApkMagicHeader(apkFile)) {
+            return ApkCompatibilityResult.CORRUPT_OR_INVALID
+        }
+        return runCatching {
+            val pm = context.packageManager
+            val archiveFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(archiveFlags.toLong())
+                )
+            } else {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, archiveFlags)
+            } ?: return ApkCompatibilityResult.CORRUPT_OR_INVALID
+
+            if (archiveInfo.packageName != context.packageName) {
+                return ApkCompatibilityResult.CORRUPT_OR_INVALID
+            }
+
+            val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(archiveFlags.toLong())
+                )
+            } else {
+                pm.getPackageInfo(context.packageName, archiveFlags)
+            }
+
+            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.longVersionCode
+            } else {
+                archiveInfo.versionCode.toLong()
+            }
+            val installedVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                installedInfo.longVersionCode
+            } else {
+                installedInfo.versionCode.toLong()
+            }
+            if (archiveVersionCode < installedVersionCode) {
+                return ApkCompatibilityResult.VERSION_DOWNGRADE
+            }
+
+            val installedCerts = extractCertificateSha256Set(installedInfo)
+            val archiveCerts = extractCertificateSha256Set(archiveInfo)
+            if (!haveMatchingCertificates(installedCerts, archiveCerts)) {
+                return ApkCompatibilityResult.SIGNATURE_MISMATCH
+            }
+
+            ApkCompatibilityResult.COMPATIBLE
+        }.onFailure { error ->
+            Log.w(TAG, "APK verification failed", error)
+        }.getOrDefault(ApkCompatibilityResult.CORRUPT_OR_INVALID)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractCertificateSha256Set(packageInfo: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = packageInfo.signingInfo
+            if (signingInfo != null) {
+                if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
+                }
+            } else {
+                packageInfo.signatures
+            }
+        } else {
+            packageInfo.signatures
+        } ?: return emptySet()
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
     fun launchApkInstaller(context: Context, apkFile: File): Boolean {
         return runCatching {
             val authority = "${context.packageName}.fileprovider"
             val apkUri = FileProvider.getUriForFile(context, authority, apkFile)
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri("apk", apkUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
