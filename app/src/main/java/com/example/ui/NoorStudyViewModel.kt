@@ -7,13 +7,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.ai.AiActionType
 import com.example.ai.AiChatStorage
-import com.example.ai.AiMentorMode
 import com.example.ai.AiTurnContext
-import com.example.ai.EnglishPracticeLevel
 import com.example.ai.NoorAiAssistant
 import com.example.audio.BellSoundPlayer
+import com.example.data.ConnectPeerDoc
 import com.example.data.CountdownEventDoc
 import com.example.data.DailyStudyGoalDoc
+import com.example.data.DoubtRequestDoc
 import com.example.data.DoubtSolutionDoc
 import com.example.data.FirestoreRepository
 import com.example.data.NoorStudyDataSource
@@ -106,6 +106,10 @@ data class NoorStudyUiState(
     val dailyStudyGoals: List<DailyStudyGoalDoc> = emptyList(),
     val doubts: List<StudyDoubtDoc> = emptyList(),
     val doubtSolutions: List<DoubtSolutionDoc> = emptyList(),
+    val connectPeers: List<ConnectPeerDoc> = emptyList(),
+    val incomingDoubtRequests: List<DoubtRequestDoc> = emptyList(),
+    val sentDoubtRequests: List<DoubtRequestDoc> = emptyList(),
+    val lastPostedDoubtId: String? = null,
     val studyFolders: List<StudyFolderDoc> = emptyList(),
     val studyFiles: List<StudyFileDoc> = emptyList(),
     val activeFilter: String = "All",
@@ -117,10 +121,7 @@ data class AiChatUiState(
     val activeSessionId: String = UUID.randomUUID().toString(),
     val sessions: List<AiChatSession> = emptyList(),
     val messages: List<AiChatMessage> = emptyList(),
-    val mentorMode: AiMentorMode = AiMentorMode.GENERAL,
-    val englishLevel: EnglishPracticeLevel = EnglishPracticeLevel.INTERMEDIATE,
     val isLoading: Boolean = false,
-    val isGeneratingImage: Boolean = false,
     val streamingReplyText: String? = null,
     val errorMessage: String? = null
 )
@@ -143,6 +144,7 @@ class NoorStudyViewModel(
     private val searchQueryFlow = MutableStateFlow("")
     private val nowMillisFlow = MutableStateFlow(System.currentTimeMillis())
     private val syncErrorFlow = MutableStateFlow<String?>(null)
+    private val lastPostedDoubtIdFlow = MutableStateFlow<String?>(null)
 
     private val _aiChatState = MutableStateFlow(loadInitialAiChatState())
     val aiChatState: StateFlow<AiChatUiState> = _aiChatState.asStateFlow()
@@ -197,6 +199,18 @@ class NoorStudyViewModel(
             handleStreamError(error)
             emit(emptyList())
         }
+        val connectPeersFlow = repository.observeConnectPeers(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
+        val incomingRequestsFlow = repository.observeIncomingDoubtRequests(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
+        val sentRequestsFlow = repository.observeSentDoubtRequests(uid).catch { error ->
+            handleStreamError(error)
+            emit(emptyList())
+        }
 
         val corePersistenceFlow = combine(
             profileFlow,
@@ -229,14 +243,26 @@ class NoorStudyViewModel(
             )
         }
 
+        val connectRequestsFlow = combine(
+            connectPeersFlow,
+            incomingRequestsFlow,
+            sentRequestsFlow
+        ) { peers, incoming, sent ->
+            Triple(peers, incoming, sent)
+        }
+
         val persistenceFlow = combine(
             socialPersistenceFlow,
             studyFoldersFlow,
-            studyFilesFlow
-        ) { snap, folders, files ->
+            studyFilesFlow,
+            connectRequestsFlow
+        ) { snap, folders, files, (peers, incoming, sent) ->
             snap.copy(
                 studyFolders = folders,
-                studyFiles = files
+                studyFiles = files,
+                connectPeers = peers,
+                incomingDoubtRequests = incoming,
+                sentDoubtRequests = sent
             )
         }
 
@@ -250,7 +276,7 @@ class NoorStudyViewModel(
             UiControls(tab, filter, query, now, syncError)
         }
 
-        uiState = combine(persistenceFlow, uiControlsFlow) { snapshot, controls ->
+        uiState = combine(persistenceFlow, uiControlsFlow, lastPostedDoubtIdFlow) { snapshot, controls, lastPostedDoubtId ->
             val profile = snapshot.profile
             val eventName = profile?.eventName?.takeIf { it.isNotBlank() }
                 ?: UserProfileDoc.DEFAULT_EVENT_NAME
@@ -310,6 +336,10 @@ class NoorStudyViewModel(
                 dailyStudyGoals = snapshot.studyGoals,
                 doubts = snapshot.doubts,
                 doubtSolutions = snapshot.doubtSolutions,
+                connectPeers = snapshot.connectPeers,
+                incomingDoubtRequests = snapshot.incomingDoubtRequests,
+                sentDoubtRequests = snapshot.sentDoubtRequests,
+                lastPostedDoubtId = lastPostedDoubtId,
                 studyFolders = snapshot.studyFolders,
                 studyFiles = snapshot.studyFiles,
                 activeFilter = effectiveFilter,
@@ -524,6 +554,7 @@ class NoorStudyViewModel(
                     activeFilterFlow.value = "All"
                     searchQueryFlow.value = ""
                     activeTabFlow.value = NoorTab.HOME
+                    lastPostedDoubtIdFlow.value = null
                     deleteAllAiChats()
                     nowMillisFlow.value = System.currentTimeMillis()
                     emitMessage(R.string.msg_data_reset)
@@ -777,11 +808,68 @@ class NoorStudyViewModel(
                 photoPreset = photoPreset,
                 photoLocalPath = photoLocalPath,
                 videoLabel = videoLabel
-            ).onSuccess {
+            ).onSuccess { doubtId ->
+                lastPostedDoubtIdFlow.value = doubtId
                 emitMessage(R.string.msg_doubt_posted)
             }.onFailure { error ->
                 syncErrorFlow.value = error.localizedMessage ?: "Failed to post doubt."
             }
+        }
+    }
+
+    fun clearLastPostedDoubtPrompt() {
+        lastPostedDoubtIdFlow.value = null
+    }
+
+    fun sendDoubtSolveRequest(
+        doubt: StudyDoubtDoc,
+        recipient: ConnectPeerDoc,
+        note: String = ""
+    ) {
+        if (isGuest) {
+            emitMessage(R.string.connect_request_guest_note)
+            return
+        }
+        viewModelScope.launch {
+            val senderName = uiState.value.userName
+            repository.sendDoubtSolveRequest(
+                doubt = doubt,
+                recipient = recipient,
+                senderName = senderName,
+                note = note
+            ).onSuccess {
+                if (lastPostedDoubtIdFlow.value == doubt.id) {
+                    lastPostedDoubtIdFlow.value = null
+                }
+                emitMessage(R.string.msg_solve_request_sent)
+            }.onFailure { error ->
+                syncErrorFlow.value = error.localizedMessage ?: "Failed to send solve request."
+            }
+        }
+    }
+
+    fun respondToDoubtRequest(requestId: String, status: String) {
+        viewModelScope.launch {
+            repository.respondToDoubtRequest(requestId, status)
+                .onSuccess {
+                    when (status) {
+                        DoubtRequestDoc.STATUS_ACCEPTED -> emitMessage(R.string.msg_solve_request_accepted)
+                        DoubtRequestDoc.STATUS_DECLINED -> emitMessage(R.string.msg_solve_request_declined)
+                        DoubtRequestDoc.STATUS_SOLVED -> emitMessage(R.string.msg_solution_posted)
+                    }
+                }
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to update solve request."
+                }
+        }
+    }
+
+    fun deleteDoubtRequest(requestId: String) {
+        viewModelScope.launch {
+            repository.deleteDoubtRequest(requestId)
+                .onFailure { error ->
+                    syncErrorFlow.value = error.localizedMessage ?: "Failed to delete solve request."
+                }
         }
     }
 
@@ -858,14 +946,6 @@ class NoorStudyViewModel(
         }
     }
 
-    fun setAiMentorMode(mode: AiMentorMode) {
-        _aiChatState.value = _aiChatState.value.copy(mentorMode = mode, errorMessage = null)
-    }
-
-    fun setEnglishPracticeLevel(level: EnglishPracticeLevel) {
-        _aiChatState.value = _aiChatState.value.copy(englishLevel = level, errorMessage = null)
-    }
-
     fun startNewAiChat() {
         if (_aiChatState.value.isLoading) return
         aiAssistant.clearHistory()
@@ -890,10 +970,6 @@ class NoorStudyViewModel(
     fun deleteAiChatSession(sessionId: String) {
         if (_aiChatState.value.isLoading) return
         val current = _aiChatState.value
-        val deletedSession = current.sessions.firstOrNull { it.id == sessionId }
-        if (deletedSession != null) {
-            aiChatStorage.deleteImageFiles(deletedSession.messages.map { it.imagePath })
-        }
         val remaining = current.sessions.filterNot { it.id == sessionId }
         aiChatStorage.saveSessions(remaining)
 
@@ -935,10 +1011,6 @@ class NoorStudyViewModel(
     fun deleteAiMessage(messageId: String) {
         if (_aiChatState.value.isLoading) return
         val current = _aiChatState.value
-        val removed = current.messages.firstOrNull { it.id == messageId }
-        if (removed?.imagePath != null) {
-            aiChatStorage.deleteImageFiles(listOf(removed.imagePath))
-        }
         val updatedMessages = current.messages.filterNot { it.id == messageId }
         aiAssistant.restoreHistory(updatedMessages.map { it.isFromUser to it.text })
         persistActiveSessionMessages(updatedMessages)
@@ -947,7 +1019,6 @@ class NoorStudyViewModel(
     private fun persistActiveSessionMessages(
         updatedMessages: List<AiChatMessage>,
         isLoading: Boolean = _aiChatState.value.isLoading,
-        isGeneratingImage: Boolean = _aiChatState.value.isGeneratingImage,
         streamingReplyText: String? = _aiChatState.value.streamingReplyText,
         errorMessage: String? = _aiChatState.value.errorMessage
     ) {
@@ -977,7 +1048,6 @@ class NoorStudyViewModel(
             sessions = updatedSessions,
             messages = updatedMessages,
             isLoading = isLoading,
-            isGeneratingImage = isGeneratingImage,
             streamingReplyText = streamingReplyText,
             errorMessage = errorMessage
         )
@@ -1001,7 +1071,6 @@ class NoorStudyViewModel(
         persistActiveSessionMessages(
             updatedMessages = withUser,
             isLoading = true,
-            isGeneratingImage = false,
             streamingReplyText = null,
             errorMessage = null
         )
@@ -1009,7 +1078,6 @@ class NoorStudyViewModel(
         viewModelScope.launch {
             try {
                 val snapshot = uiState.value
-                val currentAi = _aiChatState.value
                 val turnContext = AiTurnContext(
                     userName = snapshot.userName,
                     currentMainEventName = snapshot.eventName,
@@ -1019,16 +1087,13 @@ class NoorStudyViewModel(
                         FirestoreRepository.DEFAULT_CATEGORIES
                     },
                     currentStreak = snapshot.streakStats.currentStreak,
-                    isBellDoneToday = snapshot.streakStats.isTappedToday,
-                    mentorMode = currentAi.mentorMode,
-                    englishLevel = currentAi.englishLevel
+                    isBellDoneToday = snapshot.streakStats.isTappedToday
                 )
 
                 val isOfflineCreatorQuery = NoorAiAssistant.detectCreatorReply(prompt) != null
                 if (!isOfflineCreatorQuery && !ensureFirebaseReady()) {
                     _aiChatState.value = _aiChatState.value.copy(
                         isLoading = false,
-                        isGeneratingImage = false,
                         streamingReplyText = null,
                         errorMessage = MISSING_FIREBASE_AI_MESSAGE
                     )
@@ -1045,7 +1110,6 @@ class NoorStudyViewModel(
                 var actionBadge: String? = null
                 var exactCountdownText: String? = null
                 var hasTimerAction = false
-                var generatedImagePath: String? = null
                 var actionError: String? = null
 
                 when (response.actionType) {
@@ -1148,31 +1212,6 @@ class NoorStudyViewModel(
                         }
                     }
 
-                    AiActionType.GENERATE_IMAGE -> {
-                        val visualPrompt = response.imagePrompt?.takeIf { it.isNotBlank() }
-                        if (visualPrompt != null) {
-                            _aiChatState.value = _aiChatState.value.copy(isGeneratingImage = true)
-                            try {
-                                val bitmap = aiAssistant.generateImage(visualPrompt)
-                                generatedImagePath = aiChatStorage.saveImageBitmap(bitmap)
-                                if (generatedImagePath != null) {
-                                    actionBadge = "Image generated"
-                                } else {
-                                    actionError = "Image was generated but could not be saved locally."
-                                }
-                            } catch (e: TimeoutCancellationException) {
-                                Log.e(TAG, "AI image generation timed out", e)
-                                actionError = "Image generation timed out (60s). Please try again."
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Log.e(TAG, "AI image generation failed", e)
-                                actionError = e.localizedMessage
-                                    ?: "Image generation failed. Please try again."
-                            }
-                        }
-                    }
-
                     AiActionType.NONE -> Unit
                 }
 
@@ -1183,13 +1222,11 @@ class NoorStudyViewModel(
                     actionBadge = actionBadge,
                     exactCountdownText = exactCountdownText,
                     hasTimerAction = hasTimerAction,
-                    imagePath = generatedImagePath,
                     studyLinks = response.studyLinks
                 )
                 persistActiveSessionMessages(
                     updatedMessages = _aiChatState.value.messages + aiBubble,
                     isLoading = false,
-                    isGeneratingImage = false,
                     streamingReplyText = null,
                     errorMessage = actionError
                 )
@@ -1197,7 +1234,6 @@ class NoorStudyViewModel(
                 Log.e(TAG, "AI chat timed out", e)
                 _aiChatState.value = _aiChatState.value.copy(
                     isLoading = false,
-                    isGeneratingImage = false,
                     streamingReplyText = null,
                     errorMessage = "AI response timed out. Please try again."
                 )
@@ -1207,79 +1243,8 @@ class NoorStudyViewModel(
                 Log.e(TAG, "AI chat failed", e)
                 _aiChatState.value = _aiChatState.value.copy(
                     isLoading = false,
-                    isGeneratingImage = false,
                     streamingReplyText = null,
                     errorMessage = formatAiErrorMessage(e, "AI request failed. Please try again.")
-                )
-            }
-        }
-    }
-
-    fun generateAiImage(rawPrompt: String) {
-        val prompt = rawPrompt.trim()
-        if (prompt.isEmpty() || _aiChatState.value.isLoading) return
-
-        val userBubble = AiChatMessage(
-            id = UUID.randomUUID().toString(),
-            text = prompt,
-            isFromUser = true
-        )
-        val withUser = _aiChatState.value.messages + userBubble
-        persistActiveSessionMessages(
-            updatedMessages = withUser,
-            isLoading = true,
-            isGeneratingImage = true,
-            errorMessage = null
-        )
-
-        viewModelScope.launch {
-            try {
-                if (!ensureFirebaseReady()) {
-                    _aiChatState.value = _aiChatState.value.copy(
-                        isLoading = false,
-                        isGeneratingImage = false,
-                        errorMessage = MISSING_FIREBASE_AI_MESSAGE
-                    )
-                    return@launch
-                }
-                val bitmap = aiAssistant.generateImage(prompt)
-                val savedPath = aiChatStorage.saveImageBitmap(bitmap)
-                if (savedPath == null) {
-                    _aiChatState.value = _aiChatState.value.copy(
-                        isLoading = false,
-                        isGeneratingImage = false,
-                        errorMessage = "Generated image could not be saved locally."
-                    )
-                    return@launch
-                }
-                val aiBubble = AiChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    text = "Here is your generated image!",
-                    isFromUser = false,
-                    actionBadge = "Image generated",
-                    imagePath = savedPath
-                )
-                persistActiveSessionMessages(
-                    updatedMessages = _aiChatState.value.messages + aiBubble,
-                    isLoading = false,
-                    isGeneratingImage = false,
-                    errorMessage = null
-                )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Direct AI image generation timed out", e)
-                _aiChatState.value = _aiChatState.value.copy(
-                    isLoading = false,
-                    isGeneratingImage = false,
-                    errorMessage = "Image generation timed out (60s). Please try again."
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Direct AI image generation failed", e)
-                _aiChatState.value = _aiChatState.value.copy(
-                    isLoading = false,
-                    isGeneratingImage = false,
-                    errorMessage = formatAiErrorMessage(e, "Image generation failed. Please try again.")
                 )
             }
         }
@@ -1345,6 +1310,9 @@ class NoorStudyViewModel(
         val studyGoals: List<DailyStudyGoalDoc> = emptyList(),
         val doubts: List<StudyDoubtDoc> = emptyList(),
         val doubtSolutions: List<DoubtSolutionDoc> = emptyList(),
+        val connectPeers: List<ConnectPeerDoc> = emptyList(),
+        val incomingDoubtRequests: List<DoubtRequestDoc> = emptyList(),
+        val sentDoubtRequests: List<DoubtRequestDoc> = emptyList(),
         val studyFolders: List<StudyFolderDoc> = emptyList(),
         val studyFiles: List<StudyFileDoc> = emptyList()
     )

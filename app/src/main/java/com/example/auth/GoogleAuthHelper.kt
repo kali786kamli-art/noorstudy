@@ -9,6 +9,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.firebase.isFirebaseAvailable
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -23,6 +25,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -78,7 +81,10 @@ fun attemptAutoSignIn(
 
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val response = withTimeoutOrNull(4_000L) {
+                credentialManager.getCredential(activity, request)
+            }
+            val cred = response?.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -103,11 +109,11 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     if (!isFirebaseAvailable(context)) {
-        onAuthError("Google Sign-In is unavailable in this build (Firebase config not bundled). Tap 'Skip for now' to use offline mode.")
+        onAuthError("Google Sign-In is unavailable in this APK build (Firebase config not bundled). Install the APK from AI Studio or continue as Guest.")
         return
     }
     if (credentialManager == null) {
-        onAuthError("Credential Manager is unavailable on this device. Tap 'Skip for now' to continue.")
+        onAuthError("Credential Manager is unavailable on this device. Tap 'Continue as Guest' to continue.")
         return
     }
     val activity = context.findActivity() ?: run {
@@ -115,7 +121,7 @@ fun onGoogleSignInClicked(
         return
     }
     val clientId = resolveDefaultWebClientId(context) ?: run {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found. Tap 'Skip for now' to continue.")
+        onAuthError("Google Sign-In configuration missing: default_web_client_id not found. Install the APK from AI Studio or continue as Guest.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -136,6 +142,19 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credentials found on device: ${e.message}", e)
+            onAuthError("No Google account found on this device. Sign into a Google account in device Settings or continue as Guest.")
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Credential Manager error: ${e.type} - ${e.message}", e)
+            val msg = e.message.orEmpty()
+            val friendly = when {
+                "28444" in msg || "DEVELOPER_ERROR" in msg || "10:" in msg || "signature" in msg.lowercase() ->
+                    "Google Sign-In verification failed for this APK certificate. Install the APK generated in AI Studio, or continue as Guest."
+                msg.isNotBlank() -> msg
+                else -> "Google Sign-In could not complete. Please try again or continue as Guest."
+            }
+            onAuthError(friendly)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

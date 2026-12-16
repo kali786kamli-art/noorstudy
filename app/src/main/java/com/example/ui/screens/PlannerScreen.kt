@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -41,6 +44,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -48,6 +52,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1150,3 +1155,591 @@ private fun TodoTaskEditorDialog(
         )
     }
 }
+
+private val MINI_WEEKDAYS = listOf("S", "M", "T", "W", "T", "F", "S")
+
+@Composable
+fun DualCalendarScreen(
+    todayDateKey: String,
+    hijriDayOffset: Int,
+    allTasks: List<TodoTaskDoc>,
+    primaryEventName: String,
+    primaryEventDateIso: String,
+    otherEvents: List<CountdownEventUiItem>,
+    onChangeHijriDayOffset: (Int) -> Unit,
+    onSaveTask: (
+        existingId: String?,
+        dateKey: String,
+        title: String,
+        category: String,
+        priority: String,
+        reminderTime: String,
+        completed: Boolean
+    ) -> Unit,
+    onToggleTaskCompleted: (TodoTaskDoc) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onAddEvent: (name: String, dateIsoLocal: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val todayParts = remember(todayDateKey) {
+        HijriCalendar.parseDateKey(todayDateKey) ?: Triple(2026, 12, 15)
+    }
+
+    var displayYear by rememberSaveable { mutableIntStateOf(todayParts.first) }
+    var displayMonth by rememberSaveable { mutableIntStateOf(todayParts.second) }
+    var selectedDateKey by rememberSaveable { mutableStateOf(todayDateKey) }
+    var showAddTaskDialog by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<TodoTaskDoc?>(null) }
+    var showAddEventDialog by remember { mutableStateOf(false) }
+
+    val tasksByDate = remember(allTasks) { allTasks.groupBy { it.dateKey } }
+
+    val eventsByDate = remember(primaryEventName, primaryEventDateIso, otherEvents) {
+        val map = LinkedHashMap<String, MutableList<String>>()
+        val primaryDateKey = primaryEventDateIso.take(10)
+        if (primaryDateKey.length == 10 && primaryEventName.isNotBlank()) {
+            map.getOrPut(primaryDateKey) { mutableListOf() }.add(primaryEventName)
+        }
+        otherEvents.forEach { ev ->
+            val key = ev.targetDateIso.take(10)
+            if (key.length == 10 && ev.name.isNotBlank()) {
+                map.getOrPut(key) { mutableListOf() }.add(ev.name)
+            }
+        }
+        map
+    }
+
+    val daysInMonth = remember(displayYear, displayMonth) {
+        HijriCalendar.daysInGregorianMonth(displayYear, displayMonth)
+    }
+    val startOffset = remember(displayYear, displayMonth) {
+        HijriCalendar.firstDayOfWeekOffset(displayYear, displayMonth)
+    }
+    val cellDates = remember(displayYear, displayMonth, daysInMonth, startOffset, hijriDayOffset) {
+        val totalSlots = ((startOffset + daysInMonth + 6) / 7) * 7
+        List(totalSlots) { index ->
+            val day = index - startOffset + 1
+            if (day in 1..daysInMonth) {
+                val dateKey = HijriCalendar.formatDateKey(displayYear, displayMonth, day)
+                val hijri = HijriCalendar.fromGregorian(displayYear, displayMonth, day, hijriDayOffset)
+                DualCalCell(day = day, dateKey = dateKey, hijri = hijri)
+            } else {
+                null
+            }
+        }
+    }
+
+    val selectedGregorianLabel = remember(selectedDateKey) {
+        HijriCalendar.formatGregorianShortDate(selectedDateKey)
+    }
+    val selectedHijriLabel = remember(selectedDateKey, hijriDayOffset) {
+        HijriCalendar.fromDateKey(selectedDateKey, hijriDayOffset)
+            ?.let { HijriCalendar.formatHijriFullDate(it) }
+            .orEmpty()
+    }
+    val selectedDayTasks = remember(tasksByDate, selectedDateKey) {
+        tasksByDate[selectedDateKey].orEmpty()
+    }
+    val selectedDayEvents = remember(eventsByDate, selectedDateKey) {
+        eventsByDate[selectedDateKey].orEmpty()
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        EmeraldCard(contentPadding = PaddingValues(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        if (displayMonth == 1) {
+                            displayMonth = 12
+                            displayYear -= 1
+                        } else {
+                            displayMonth -= 1
+                        }
+                    },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("dual_cal_prev_month")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = stringResource(R.string.cd_prev_month),
+                        tint = colors.textPrimary
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = HijriCalendar.formatGregorianMonthHeader(displayYear, displayMonth),
+                        color = colors.textPrimary,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = HijriCalendar.formatHijriMonthHeader(displayYear, displayMonth, hijriDayOffset),
+                        color = colors.emerald,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        if (displayMonth == 12) {
+                            displayMonth = 1
+                            displayYear += 1
+                        } else {
+                            displayMonth += 1
+                        }
+                    },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("dual_cal_next_month")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.cd_next_month),
+                        tint = colors.textPrimary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.deepInset)
+                        .border(1.dp, colors.insetBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.planner_hijri_adjust),
+                        color = colors.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    listOf(-1 to "-1d", 0 to "0", 1 to "+1d").forEach { (offset, label) ->
+                        val active = hijriDayOffset == offset
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (active) colors.emerald else Color.Transparent)
+                                .clickable { onChangeHijriDayOffset(offset) }
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .testTag("dual_cal_hijri_offset_$offset")
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) colors.textOnGold else colors.textBody,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (selectedDateKey != todayDateKey ||
+                    displayYear != todayParts.first ||
+                    displayMonth != todayParts.second
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.goldBadgeFill)
+                            .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                displayYear = todayParts.first
+                                displayMonth = todayParts.second
+                                selectedDateKey = todayDateKey
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("dual_cal_today_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.planner_today),
+                            color = colors.gold,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SideBySideMonthCard(
+                title = stringResource(R.string.dual_cal_hijri_title),
+                accentColor = colors.emerald,
+                isHijriPrimary = true,
+                cells = cellDates,
+                todayDateKey = todayDateKey,
+                selectedDateKey = selectedDateKey,
+                tasksByDate = tasksByDate,
+                eventsByDate = eventsByDate,
+                onSelectDate = { selectedDateKey = it },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("dual_cal_hijri_panel")
+            )
+
+            SideBySideMonthCard(
+                title = stringResource(R.string.dual_cal_gregorian_title),
+                accentColor = colors.gold,
+                isHijriPrimary = false,
+                cells = cellDates,
+                todayDateKey = todayDateKey,
+                selectedDateKey = selectedDateKey,
+                tasksByDate = tasksByDate,
+                eventsByDate = eventsByDate,
+                onSelectDate = { selectedDateKey = it },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("dual_cal_gregorian_panel")
+            )
+        }
+
+        EmeraldCard(contentPadding = PaddingValues(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.dual_cal_selected_day_label),
+                        color = colors.textMuted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = selectedGregorianLabel,
+                        color = colors.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (selectedHijriLabel.isNotBlank()) {
+                        Text(
+                            text = selectedHijriLabel,
+                            color = colors.emerald,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.buttonSurface)
+                            .border(1.dp, colors.buttonBorder, RoundedCornerShape(10.dp))
+                            .clickable { showAddEventDialog = true }
+                            .defaultMinSize(minHeight = 36.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .testTag("dual_cal_add_event_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dual_cal_add_event_cta),
+                            color = colors.textPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    GoldButton(
+                        onClick = {
+                            editingTask = null
+                            showAddTaskDialog = true
+                        },
+                        cornerRadius = 10.dp,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier.testTag("dual_cal_add_task_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dual_cal_add_task_cta),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (selectedDayEvents.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    selectedDayEvents.forEach { evTitle ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.goldBadgeFill)
+                                .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${stringResource(R.string.dual_cal_event_badge)}: $evTitle",
+                                color = colors.gold,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (selectedDayTasks.isEmpty() && selectedDayEvents.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.dual_cal_no_events_on_day),
+                    color = colors.textSecondary,
+                    fontSize = 12.5.sp
+                )
+            } else if (selectedDayTasks.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    selectedDayTasks.forEach { task ->
+                        TodoTaskRow(
+                            task = task,
+                            onToggle = { onToggleTaskCompleted(task) },
+                            onEdit = {
+                                editingTask = task
+                                showAddTaskDialog = true
+                            },
+                            onDelete = { onDeleteTask(task.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddTaskDialog) {
+        TodoTaskEditorDialog(
+            initialTask = editingTask,
+            selectedDateDisplay = selectedGregorianLabel,
+            onDismiss = {
+                showAddTaskDialog = false
+                editingTask = null
+            },
+            onConfirm = { title, category, priority, reminderTime ->
+                val target = editingTask
+                onSaveTask(
+                    target?.id,
+                    target?.dateKey ?: selectedDateKey,
+                    title,
+                    category,
+                    priority,
+                    reminderTime,
+                    target?.completed ?: false
+                )
+                showAddTaskDialog = false
+                editingTask = null
+            }
+        )
+    }
+
+    if (showAddEventDialog) {
+        com.example.ui.components.CountdownEventDialog(
+            title = stringResource(R.string.dialog_add_event_title),
+            initialName = "",
+            initialDateIso = "${selectedDateKey}T09:00:00",
+            onDismiss = { showAddEventDialog = false },
+            onConfirm = { name, iso ->
+                onAddEvent(name, iso)
+                showAddEventDialog = false
+            }
+        )
+    }
+}
+
+private data class DualCalCell(
+    val day: Int,
+    val dateKey: String,
+    val hijri: com.example.util.HijriDate
+)
+
+@Composable
+private fun SideBySideMonthCard(
+    title: String,
+    accentColor: Color,
+    isHijriPrimary: Boolean,
+    cells: List<DualCalCell?>,
+    todayDateKey: String,
+    selectedDateKey: String,
+    tasksByDate: Map<String, List<TodoTaskDoc>>,
+    eventsByDate: Map<String, List<String>>,
+    onSelectDate: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorStudyThemeTokens.colors
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.cardSurface,
+        border = BorderStroke(1.dp, colors.cardBorder),
+        shadowElevation = 1.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.5.dp)
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = accentColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    MINI_WEEKDAYS.forEach { w ->
+                        Text(
+                            text = w,
+                            color = colors.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                cells.chunked(7).forEach { week ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        week.forEach { cell ->
+                            if (cell == null) {
+                                Spacer(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                )
+                            } else {
+                                val isToday = cell.dateKey == todayDateKey
+                                val isSelected = cell.dateKey == selectedDateKey
+                                val hasItem = !tasksByDate[cell.dateKey].isNullOrEmpty() ||
+                                    !eventsByDate[cell.dateKey].isNullOrEmpty()
+                                val primaryNum = if (isHijriPrimary) cell.hijri.day else cell.day
+                                val subNum = if (isHijriPrimary) cell.day else cell.hijri.day
+
+                                val bg = when {
+                                    isSelected -> accentColor
+                                    isToday -> accentColor.copy(alpha = 0.14f)
+                                    hasItem -> colors.amberSurface.copy(alpha = 0.7f)
+                                    else -> Color.Transparent
+                                }
+                                val primaryTextColor = when {
+                                    isSelected -> colors.textOnGold
+                                    isToday -> accentColor
+                                    else -> colors.textPrimary
+                                }
+                                val subTextColor = when {
+                                    isSelected -> colors.textOnGold.copy(alpha = 0.85f)
+                                    else -> colors.textMuted
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(bg)
+                                        .then(
+                                            if (isToday && !isSelected) {
+                                                Modifier.border(
+                                                    1.dp,
+                                                    accentColor,
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clickable { onSelectDate(cell.dateKey) },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = primaryNum.toString(),
+                                        color = primaryTextColor,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isToday || isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        lineHeight = 13.sp
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = subNum.toString(),
+                                            color = subTextColor,
+                                            fontSize = 8.5.sp,
+                                            lineHeight = 10.sp
+                                        )
+                                        if (hasItem) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(3.5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isSelected) colors.textOnGold else colors.amber
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

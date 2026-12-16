@@ -199,3 +199,43 @@ data class StudyFileDoc(
         val DEFAULT_FOLDERS = listOf("Physics Notes", "Formula Sheets", "Revision PDFs")
     }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class ConnectPeerDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
+    val studentClass: String = "",
+    val targetExam: String = "",
+    val streak: Int = 0,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class DoubtRequestDoc(
+    @DocumentId val id: String = "",
+    val doubtId: String = "",
+    val doubtSubject: String = StudyDoubtDoc.SUBJECT_PHYSICS,
+    val doubtTopic: String = "",
+    val doubtDescription: String = "",
+    val senderId: String = "",
+    val senderName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
+    val recipientId: String = "",
+    val recipientName: String = UserProfileDoc.DEFAULT_DISPLAY_NAME,
+    val note: String = "",
+    val status: String = STATUS_PENDING,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    companion object {
+        const val STATUS_PENDING = "PENDING"
+        const val STATUS_ACCEPTED = "ACCEPTED"
+        const val STATUS_DECLINED = "DECLINED"
+        const val STATUS_SOLVED = "SOLVED"
+
+        val VALID_STATUSES = setOf(STATUS_PENDING, STATUS_ACCEPTED, STATUS_DECLINED, STATUS_SOLVED)
+    }
+}
+

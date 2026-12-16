@@ -493,3 +493,190 @@ test("Owner can manage private studyFolders and studyFiles while cross-user and 
   await assertSucceeds(fileRef.delete());
   await assertSucceeds(folderRef.delete());
 });
+
+test("Connect peers directory and direct doubt solve requests enforce auth, ownership, and status transitions", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_user_789").firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 3000);
+
+  // Unauthenticated cannot read or write connectPeers or doubtRequests
+  await assertFails(unauthDb.collection("connectPeers").get());
+  await assertFails(unauthDb.collection("doubtRequests").where("recipientId", "==", BOB_UID).get());
+
+  // Alice and Bob publish their public peer entries
+  await assertSucceeds(
+    aliceDb.collection("connectPeers").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      studentClass: "Class 12",
+      targetExam: "JEE Main",
+      streak: 5,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("connectPeers").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob",
+      studentClass: "Class 12",
+      targetExam: "NEET",
+      streak: 9,
+      updatedAt: now,
+    })
+  );
+
+  // Bob cannot overwrite Alice's peer entry or spoof PII field
+  await assertFails(
+    bobDb.collection("connectPeers").doc(ALICE_UID).update({
+      displayName: "Hijacked",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("connectPeers").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob",
+      studentClass: "Class 12",
+      targetExam: "NEET",
+      streak: 9,
+      email: "bob@private.com",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("connectPeers").get());
+
+  // Alice posts a doubt first
+  const doubtRef = aliceDb.collection("doubts").doc("doubt_req_1");
+  await assertSucceeds(
+    doubtRef.set({
+      authorId: ALICE_UID,
+      authorName: "Alice",
+      authorStreak: 5,
+      authorClass: "Class 12",
+      subject: "Physics",
+      topic: "Gauss Law",
+      description: "How to pick the Gaussian surface for a non-uniform sphere?",
+      photoPreset: "",
+      photoLocalPath: "",
+      videoLabel: "",
+      upvoterIds: [],
+      solved: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice sends a direct solve request to Bob
+  const reqRef = aliceDb.collection("doubtRequests").doc("req_1");
+  await assertSucceeds(
+    reqRef.set({
+      doubtId: "doubt_req_1",
+      doubtSubject: "Physics",
+      doubtTopic: "Gauss Law",
+      doubtDescription: "How to pick the Gaussian surface for a non-uniform sphere?",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      recipientId: BOB_UID,
+      recipientName: "Bob",
+      note: "Please check step 2!",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Self-request or forged status on create fails
+  await assertFails(
+    aliceDb.collection("doubtRequests").doc("req_self").set({
+      doubtId: "doubt_req_1",
+      doubtSubject: "Physics",
+      doubtTopic: "Gauss Law",
+      doubtDescription: "How to pick the Gaussian surface for a non-uniform sphere?",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      recipientId: ALICE_UID,
+      recipientName: "Alice",
+      note: "",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("doubtRequests").doc("req_bad_status").set({
+      doubtId: "doubt_req_1",
+      doubtSubject: "Physics",
+      doubtTopic: "Gauss Law",
+      doubtDescription: "How to pick the Gaussian surface for a non-uniform sphere?",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      recipientId: BOB_UID,
+      recipientName: "Bob",
+      note: "",
+      status: "ACCEPTED",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Charlie cannot send a request on Alice's doubt or read/query Alice & Bob's request
+  await assertFails(
+    charlieDb.collection("doubtRequests").doc("req_forged").set({
+      doubtId: "doubt_req_1",
+      doubtSubject: "Physics",
+      doubtTopic: "Gauss Law",
+      doubtDescription: "How to pick the Gaussian surface?",
+      senderId: "charlie_user_789",
+      senderName: "Charlie",
+      recipientId: BOB_UID,
+      recipientName: "Bob",
+      note: "",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(charlieDb.collection("doubtRequests").doc("req_1").get());
+  await assertFails(charlieDb.collection("doubtRequests").get());
+
+  // Unfiltered list fails; scoped sender/recipient queries succeed
+  await assertFails(bobDb.collection("doubtRequests").get());
+  await assertSucceeds(bobDb.collection("doubtRequests").where("recipientId", "==", BOB_UID).get());
+  await assertSucceeds(aliceDb.collection("doubtRequests").where("senderId", "==", ALICE_UID).get());
+
+  // Sender cannot mark ACCEPTED; Recipient Bob can accept and then mark SOLVED
+  await assertFails(
+    reqRef.update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("doubtRequests").doc("req_1").update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("doubtRequests").doc("req_1").update({
+      status: "SOLVED",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Terminal state locking: cannot update once SOLVED
+  await assertFails(
+    bobDb.collection("doubtRequests").doc("req_1").update({
+      status: "DECLINED",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Cleanup succeeds by owner/participant
+  await assertSucceeds(reqRef.delete());
+  await assertSucceeds(doubtRef.delete());
+  await assertSucceeds(aliceDb.collection("connectPeers").doc(ALICE_UID).delete());
+  await assertSucceeds(bobDb.collection("connectPeers").doc(BOB_UID).delete());
+});

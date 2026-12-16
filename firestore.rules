@@ -163,6 +163,30 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidConnectPeer(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.studentClass is string && data.studentClass.size() <= 60 &&
+             data.targetExam is string && data.targetExam.size() <= 80 &&
+             data.streak is int && data.streak >= -1 && data.streak <= 10000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDoubtRequest(data, senderId) {
+      return data.doubtId is string && isValidId(data.doubtId) &&
+             data.doubtSubject is string && data.doubtSubject in ['Physics', 'Chemistry', 'Math', 'CS'] &&
+             data.doubtTopic is string && data.doubtTopic.size() <= 100 &&
+             data.doubtDescription is string && data.doubtDescription.size() >= 1 && data.doubtDescription.size() <= 300 &&
+             data.senderId is string && data.senderId == senderId &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.recipientId is string && isValidId(data.recipientId) && data.recipientId != senderId &&
+             data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 60 &&
+             data.note is string && data.note.size() <= 200 &&
+             data.status is string && data.status in ['PENDING', 'ACCEPTED', 'DECLINED', 'SOLVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- USER PROFILE & PRIVATE SUBCOLLECTIONS ---
     match /users/{userId} {
       // Strictly owner-only PII & settings isolation
@@ -427,6 +451,84 @@ service cloud.firestore {
       allow delete: if isSignedIn() &&
                        isValidId(solutionId) &&
                        existing().authorId == request.auth.uid;
+    }
+
+    // --- CONNECT PEER DIRECTORY (NON-PII) ---
+    match /connectPeers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'studentClass', 'targetExam', 'streak', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'studentClass', 'targetExam', 'streak', 'updatedAt'
+                       ]) &&
+                       isValidConnectPeer(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidConnectPeer(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'studentClass', 'targetExam', 'streak', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- CONNECT PEER DOUBT SOLVE REQUESTS ---
+    match /doubtRequests/{requestId} {
+      allow get: if isSignedIn() &&
+                    isValidId(requestId) &&
+                    (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().keys().hasAll([
+                         'doubtId', 'doubtSubject', 'doubtTopic', 'doubtDescription',
+                         'senderId', 'senderName', 'recipientId', 'recipientName',
+                         'note', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'doubtId', 'doubtSubject', 'doubtTopic', 'doubtDescription',
+                         'senderId', 'senderName', 'recipientId', 'recipientName',
+                         'note', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().status == 'PENDING' &&
+                       isValidDoubtRequest(incoming(), request.auth.uid) &&
+                       exists(/databases/$(database)/documents/doubts/$(incoming().doubtId)) &&
+                       get(/databases/$(database)/documents/doubts/$(incoming().doubtId)).data.authorId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidDoubtRequest(incoming(), existing().senderId) &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().recipientId == existing().recipientId &&
+                       incoming().doubtId == existing().doubtId &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status != 'DECLINED' &&
+                       existing().status != 'SOLVED' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       (
+                         (
+                           existing().recipientId == request.auth.uid &&
+                           incoming().status in ['ACCEPTED', 'DECLINED', 'SOLVED']
+                         ) ||
+                         (
+                           existing().senderId == request.auth.uid &&
+                           incoming().status == 'SOLVED'
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid);
     }
   }
 }

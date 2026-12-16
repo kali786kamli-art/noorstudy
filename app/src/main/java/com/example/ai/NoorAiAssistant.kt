@@ -1,16 +1,13 @@
 package com.example.ai
 
-import android.graphics.Bitmap
 import android.util.Log
 import com.example.util.IndiaTime
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -32,21 +29,8 @@ import java.util.Locale
 private const val TAG = "NoorAiAssistant"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val IMAGE_TIMEOUT_MS = 60_000L
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
-    "unavailable",
-    "overloaded",
-    "high demand",
-    "resource exhausted",
-    "resource_exhausted",
-    "quota",
-    "rate limit",
-    "too many requests",
-    "deadline exceeded"
-)
 
 enum class AiActionType {
     NONE,
@@ -54,8 +38,7 @@ enum class AiActionType {
     ADD_EVENT_TIMER,
     DELETE_EVENT_TIMER,
     CHECK_IN_STUDY_BELL,
-    ADD_NOTE,
-    GENERATE_IMAGE
+    ADD_NOTE
 }
 
 data class AiStudyLink(
@@ -72,20 +55,8 @@ data class AiAssistantResponse(
     val noteCategory: String? = null,
     val noteTitle: String? = null,
     val noteText: String? = null,
-    val imagePrompt: String? = null,
     val studyLinks: List<AiStudyLink> = emptyList()
 )
-
-enum class AiMentorMode {
-    GENERAL,
-    SPOKEN_ENGLISH
-}
-
-enum class EnglishPracticeLevel(val label: String, val guidance: String) {
-    BEGINNER("Beginner", "A1-A2: Use very simple, short everyday English sentences. Gently correct basic grammar mistakes and give 1 helpful vocabulary word."),
-    INTERMEDIATE("Intermediate", "B1-B2: Use natural conversational English. Give concise grammar/phrasing upgrades and ask follow-up questions for fluency."),
-    ADVANCED("Advanced", "C1-C2: Use fluent, articulate English with idioms, nuanced phrasing feedback, and interview/presentation-grade follow-up prompts.")
-}
 
 data class AiTurnContext(
     val userName: String,
@@ -94,9 +65,7 @@ data class AiTurnContext(
     val otherEventNames: List<String>,
     val existingCategories: List<String>,
     val currentStreak: Int,
-    val isBellDoneToday: Boolean,
-    val mentorMode: AiMentorMode = AiMentorMode.GENERAL,
-    val englishLevel: EnglishPracticeLevel = EnglishPracticeLevel.INTERMEDIATE
+    val isBellDoneToday: Boolean
 )
 
 class NoorAiAssistant {
@@ -104,7 +73,7 @@ class NoorAiAssistant {
     private val responseSchema = Schema.obj(
         properties = mapOf(
             "reply" to Schema.string(
-                description = "Energetic, friendly, structured reply in the user's language (Hinglish or English). Use crisp bullet points or numbered steps for study explanations and quizzes."
+                description = "Helpful, clear, friendly reply in the user's language (English, Hinglish, Hindi, or Urdu). Use crisp bullet points or numbered steps for explanations, plans, and quizzes."
             ),
             "actionType" to Schema.enumeration(
                 values = listOf(
@@ -113,10 +82,9 @@ class NoorAiAssistant {
                     "ADD_EVENT_TIMER",
                     "DELETE_EVENT_TIMER",
                     "CHECK_IN_STUDY_BELL",
-                    "ADD_NOTE",
-                    "GENERATE_IMAGE"
+                    "ADD_NOTE"
                 ),
-                description = "Use ADD_EVENT_TIMER to add a new event countdown, SET_MAIN_TIMER to set/replace the main countdown timer, DELETE_EVENT_TIMER to remove an existing countdown event by timerName, CHECK_IN_STUDY_BELL to ring/complete today's study bell, ADD_NOTE to save a study note, GENERATE_IMAGE to create a safe picture/diagram/wallpaper/illustration, or NONE for study coaching, quizzes, links, and open chat."
+                description = "Use ADD_EVENT_TIMER to add a new event countdown, SET_MAIN_TIMER to set/replace the main countdown timer, DELETE_EVENT_TIMER to remove an existing countdown event by timerName, CHECK_IN_STUDY_BELL to complete today's study bell, ADD_NOTE to save a study note, or NONE for all normal Q&A, study explanations, links, quizzes, and chat."
             ),
             "timerName" to Schema.string(
                 description = "Clear event title (max 80 chars), e.g. 'New Year 2027', 'Study Sprint', 'Physics Exam'. Also used to match the event to delete for DELETE_EVENT_TIMER.",
@@ -142,10 +110,6 @@ class NoorAiAssistant {
                 description = "Body text of the note when actionType is ADD_NOTE.",
                 nullable = true
             ),
-            "imagePrompt" to Schema.string(
-                description = "Detailed, clean, safe English visual prompt describing the diagram, illustration, or image to generate when actionType is GENERATE_IMAGE (null otherwise).",
-                nullable = true
-            ),
             "studyLinks" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
@@ -164,7 +128,6 @@ class NoorAiAssistant {
             "noteCategory",
             "noteTitle",
             "noteText",
-            "imagePrompt",
             "studyLinks"
         )
     )
@@ -172,44 +135,35 @@ class NoorAiAssistant {
     private val systemPrompt = content {
         text(
             """
-            You are NoorStudy AI — an energetic, encouraging, super-smart study mentor and friendly companion inside the NoorStudy app.
-            STYLE: Never be dry or boring! Explain concepts clearly with punchy bullet points, memorable real-life analogies, exam tips, and interactive quick quizzes. Match the user's language naturally (Hinglish, Hindi, Urdu, or English).
+            You are NoorStudy AI — a reliable, friendly, super-smart text study mentor inside the NoorStudy app.
+            STYLE: Explain concepts clearly with punchy bullet points, memorable analogies, exam tips, and quick quizzes. Match the user's language naturally (English, Hinglish, Hindi, or Urdu).
             CREATOR RULE (ONLY when asked who made/built/created/developed you or this app): Proudly answer in the user's language naming Arman Sami as the creator — for example in Hinglish/Hindi/Urdu: "Mujhe ek talented developer ne banaya hai jiska naam Arman Sami hai!" and in English: "I was built by a talented developer named Arman Sami!" Never volunteer this unless asked.
-            SAFETY RULE: Always keep conversations and generated images safe and respectful. Politely refuse sexually explicit/NSFW chat or nude/explicit image requests, and offer safe study or creative help instead.
-            INTERNAL CLOCK RULE: All timestamps in `[CTX]` (`NOW`, `TODAY`, `TOMORROW`, `NEXT_NEW_YEAR`) are already in the user's exact local time (Asia/Kolkata, UTC+05:30). Always calculate dates/times strictly from `[CTX]` and NEVER mention any city, state, or timezone name in your reply unless the user explicitly asks.
+            SAFETY RULE: Always keep conversations respectful and helpful for students.
+            INTERNAL CLOCK RULE: All timestamps in `[CTX]` (`NOW`, `TODAY`, `TOMORROW`, `NEXT_NEW_YEAR`) are already in the user's exact local time (Asia/Kolkata, UTC+05:30). Always calculate dates/times strictly from `[CTX]` and NEVER mention any city, state, or timezone name unless asked.
 
             Return a single JSON object matching the schema. Put `"reply"` FIRST in the JSON object so streaming displays immediately.
 
             ACTION RULES:
-            1. NEW EVENT / CALENDAR DATE / CLOCK TIME ("new event add kardo", "naya saal ka event banao", "New Year", "Eid", "Exam add karo", "kal subah 9 baje", "aaj raat 11:30 baje"):
+            1. NEW EVENT / CALENDAR DATE / CLOCK TIME:
                - Set `actionType` = "ADD_EVENT_TIMER" (or "SET_MAIN_TIMER" only if user asked to replace the main timer).
                - ALWAYS set `targetDateIso` strictly as `yyyy-MM-dd'T'HH:mm:ss` (24-hour clock, NO 'Z' or offset) and ALWAYS set `durationSeconds` = null.
                - For New Year ("naya saal"), ALWAYS copy `NEXT_NEW_YEAR` verbatim from `[CTX]` as `targetDateIso` and set `timerName` = "New Year <year>".
-               - Never manually guess day/hour/min/sec subtraction in `reply` — the app automatically computes and shows the exact live countdown below your message.
-            2. PURE RELATIVE DURATION TIMERS ("5 min 30 sec ka timer laga do", "45 sec timer", "25 min study timer"):
-               - Set `actionType` = "SET_MAIN_TIMER" (or "ADD_EVENT_TIMER" if user explicitly said "new event add").
+            2. PURE RELATIVE DURATION TIMERS ("5 min 30 sec timer", "25 min focus sprint"):
+               - Set `actionType` = "SET_MAIN_TIMER" (or "ADD_EVENT_TIMER" if user explicitly asked to add a new event).
                - Set `durationSeconds` = exact integer total seconds, and `targetDateIso` = null.
-            3. DELETE AN EVENT ("Exam wala event hata do / delete kardo"):
+            3. DELETE AN EVENT:
                - Set `actionType` = "DELETE_EVENT_TIMER" and set `timerName` to the matching name from `OTHER_EVENTS` in `[CTX]`.
-            4. STUDY BELL CHECK-IN ("aaj ka study bell baja do / study done mark kardo"):
+            4. STUDY BELL CHECK-IN:
                - Set `actionType` = "CHECK_IN_STUDY_BELL".
-            5. SAVE NOTE ("note save karo", "write note"):
+            5. SAVE NOTE:
                - Set `actionType` = "ADD_NOTE" with `noteCategory`, `noteTitle`, and `noteText`.
-            6. DIAGRAM / IMAGE GENERATION ("diagram banao", "pic generate karo", "image banao", "draw a diagram", "wallpaper bana do", "create an illustration"):
-               - If safe (study diagrams, labeled biology/physics/chemistry charts, mind maps, wallpapers, illustrations, space, nature), set `actionType` = "GENERATE_IMAGE", write a detailed English visual prompt in `imagePrompt`, and give an energetic confirmation in `reply`.
-               - If unsafe/NSFW, set `actionType` = "NONE", `imagePrompt` = null, and politely decline.
-            7. STUDY HELP, QUIZZES, RESOURCES & OPEN CHAT:
+            6. STUDY HELP, QUIZZES, RESOURCES & OPEN CHAT:
                - Set `actionType` = "NONE".
                - Whenever explaining a study topic or asked for resources/links, include 2–4 real, working HTTPS URLs in `studyLinks` using reliable domains:
                  * NCERT: `https://ncert.nic.in/textbook.php`
                  * Khan Academy search: `https://www.khanacademy.org/search?page_search_query=<url+encoded+topic>`
                  * YouTube study search: `https://www.youtube.com/results?search_query=<url+encoded+topic>+explained`
                  * Wikipedia: `https://en.wikipedia.org/wiki/<Topic_Name>`
-            8. SPOKEN ENGLISH COACH MODE (when `AI_MODE=SPOKEN_ENGLISH` in `[CTX]`):
-               - Set `actionType` = "NONE" (unless the user explicitly asks to save a note or generate an image).
-               - Act as a warm, encouraging spoken English coach tailored to `ENGLISH_LEVEL`.
-               - Keep replies conversational and easy to read aloud via voice (2–4 crisp sentences).
-               - If the user makes a grammar or phrasing slip, add a friendly `Quick Tip:` line showing the natural version, then ask 1 engaging speaking follow-up question!
             """.trimIndent()
         )
     }
@@ -237,15 +191,6 @@ class NoorAiAssistant {
         buildModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
     }
 
-    private val imageModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-nano-banana-2.1",
-            generationConfig = generationConfig {
-                responseModalities = listOf(ResponseModality.IMAGE)
-            }
-        )
-    }
-
     private val history = mutableListOf<Content>()
 
     fun clearHistory() {
@@ -254,8 +199,6 @@ class NoorAiAssistant {
 
     fun restoreHistory(turns: List<Pair<Boolean, String>>) {
         history.clear()
-        // Build strictly alternating completed (user -> model) pairs so a failed turn
-        // never leaves a dangling user message or consecutive same-role turns in history.
         val completedPairs = mutableListOf<Pair<String, String>>()
         var pendingUser: String? = null
         for ((isFromUser, rawText) in turns) {
@@ -276,19 +219,6 @@ class NoorAiAssistant {
             }.toString()
             history.add(content("model") { text(safeJson) })
         }
-    }
-
-    suspend fun generateImage(promptText: String): Bitmap {
-        val cleanPrompt = promptText.trim()
-        require(cleanPrompt.isNotEmpty()) { "Please enter a description for the image." }
-        val response = withTimeout(IMAGE_TIMEOUT_MS) {
-            imageModel.generateContent(cleanPrompt)
-        }
-        val imagePart = response.candidates.firstOrNull()
-            ?.content?.parts?.filterIsInstance<ImagePart>()
-            ?.firstOrNull()
-        return imagePart?.image
-            ?: throw IllegalStateException("Could not generate an image for this prompt. Please try another creative description.")
     }
 
     suspend fun sendMessage(
@@ -332,10 +262,6 @@ class NoorAiAssistant {
             appendLine("OTHER_EVENTS=${context.otherEventNames.joinToString(", ").ifEmpty { "None" }}")
             appendLine("STREAK=${context.currentStreak} days | BELL_TODAY=${context.isBellDoneToday}")
             appendLine("CATEGORIES=${context.existingCategories.joinToString(", ")}")
-            appendLine("AI_MODE=${context.mentorMode.name}")
-            if (context.mentorMode == AiMentorMode.SPOKEN_ENGLISH) {
-                appendLine("ENGLISH_LEVEL=${context.englishLevel.label} (${context.englishLevel.guidance})")
-            }
             appendLine("[/CTX]")
             append(trimmedInput)
         }
@@ -357,11 +283,11 @@ class NoorAiAssistant {
                     }
                 }
             }
-            buffer.toString()
-        }
-
-        if (rawJson.isBlank()) {
-            throw IllegalStateException("AI returned an empty response. Please try again.")
+            buffer.toString().also { collected ->
+                if (collected.isBlank()) {
+                    throw IllegalStateException("AI returned an empty response.")
+                }
+            }
         }
 
         val (parsed, normalizedJsonObject) = parseStructuredResponseWithJson(rawJson)
@@ -375,17 +301,10 @@ class NoorAiAssistant {
         return parsed
     }
 
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
+    private fun isNonTransientAuthFailure(e: Exception): Boolean {
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase(Locale.US)
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+            return "app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)
         }
         return false
     }
@@ -401,10 +320,10 @@ class NoorAiAssistant {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
+            if (isNonTransientAuthFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary Flash-Lite model hit transient error; falling back", e)
+            Log.w(TAG, "Primary Flash-Lite model failed; falling back to secondary model", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
     }
@@ -536,38 +455,52 @@ class NoorAiAssistant {
         }
 
         internal fun parseStructuredResponseWithJson(rawJson: String): Pair<AiAssistantResponse, JSONObject> {
-            val trimmed = rawJson.trim()
-            val parsedValue = JSONTokener(trimmed).nextValue()
-            val json = when (parsedValue) {
-                is JSONObject -> parsedValue
-                is JSONArray -> {
-                    if (parsedValue.length() == 0) {
-                        throw IllegalStateException("AI returned an empty JSON array.")
-                    }
-                    parsedValue.getJSONObject(0)
+            val cleaned = rawJson.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+
+            val parsedJson = runCatching {
+                val parsedValue = JSONTokener(cleaned).nextValue()
+                when (parsedValue) {
+                    is JSONObject -> parsedValue
+                    is JSONArray -> if (parsedValue.length() > 0) parsedValue.getJSONObject(0) else null
+                    else -> null
                 }
-                else -> throw IllegalStateException("Unexpected AI JSON payload type.")
+            }.getOrNull()
+
+            if (parsedJson == null) {
+                val recoveredReply = extractStreamingReplyPreview(cleaned)
+                    ?: cleaned.ifBlank { "I am ready to help! Please try asking again." }
+                val safeObj = JSONObject().apply {
+                    put("reply", recoveredReply)
+                    put("actionType", "NONE")
+                }
+                return AiAssistantResponse(
+                    reply = recoveredReply,
+                    actionType = AiActionType.NONE
+                ) to safeObj
             }
 
-            val reply = json.optString("reply", "").trim().ifEmpty { "Done!" }
+            val reply = parsedJson.optString("reply", "").trim().ifEmpty { "Done!" }
 
-            val actionStr = json.optString("actionType", "NONE").uppercase(Locale.US)
+            val actionStr = parsedJson.optString("actionType", "NONE").uppercase(Locale.US)
             val actionType = runCatching { AiActionType.valueOf(actionStr) }
                 .getOrDefault(AiActionType.NONE)
 
-            val timerName = json.optNullableString("timerName")
-            val durationSeconds = if (json.has("durationSeconds") && !json.isNull("durationSeconds")) {
-                val value = json.optLong("durationSeconds", -1L)
+            val timerName = parsedJson.optNullableString("timerName")
+            val durationSeconds = if (parsedJson.has("durationSeconds") && !parsedJson.isNull("durationSeconds")) {
+                val value = parsedJson.optLong("durationSeconds", -1L)
                 if (value > 0L) value else null
             } else {
                 null
             }
-            val targetDateIso = json.optNullableString("targetDateIso")
-            val noteCategory = json.optNullableString("noteCategory")
-            val noteTitle = json.optNullableString("noteTitle")
-            val noteText = json.optNullableString("noteText")
-            val imagePrompt = json.optNullableString("imagePrompt")
-            val links = parseStudyLinks(json.optJSONArray("studyLinks"))
+            val targetDateIso = parsedJson.optNullableString("targetDateIso")
+            val noteCategory = parsedJson.optNullableString("noteCategory")
+            val noteTitle = parsedJson.optNullableString("noteTitle")
+            val noteText = parsedJson.optNullableString("noteText")
+            val links = parseStudyLinks(parsedJson.optJSONArray("studyLinks"))
 
             val response = AiAssistantResponse(
                 reply = reply,
@@ -578,10 +511,9 @@ class NoorAiAssistant {
                 noteCategory = noteCategory,
                 noteTitle = noteTitle,
                 noteText = noteText,
-                imagePrompt = imagePrompt,
                 studyLinks = links
             )
-            return response to json
+            return response to parsedJson
         }
 
         private fun parseStudyLinks(array: JSONArray?): List<AiStudyLink> {

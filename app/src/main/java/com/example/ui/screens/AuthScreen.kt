@@ -173,6 +173,7 @@ fun AuthScreen(
                 GoldButton(
                     onClick = {
                         if (isSigningIn) return@GoldButton
+                        isCheckingAutoSignIn = false
                         errorMessage = null
                         isSigningIn = true
                         onGoogleSignInClicked(
@@ -199,7 +200,7 @@ fun AuthScreen(
                         .defaultMinSize(minHeight = 52.dp)
                         .testTag("google_sign_in_button")
                 ) {
-                    if (isSigningIn || isCheckingAutoSignIn) {
+                    if (isSigningIn) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
                             color = colors.textOnGold,
@@ -255,13 +256,25 @@ fun AuthScreen(
 
                 if (!errorMessage.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = errorMessage!!,
-                        color = colors.danger,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.testTag("auth_error_text")
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.danger.copy(alpha = 0.12f))
+                            .border(1.dp, colors.danger.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = errorMessage!!,
+                            color = colors.danger,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_error_text")
+                        )
+                    }
                 }
             }
         }

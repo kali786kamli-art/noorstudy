@@ -68,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -78,16 +79,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ai.AiMentorMode
-import com.example.ai.EnglishPracticeLevel
+import com.example.data.ConnectPeerDoc
 import com.example.data.DailyStudyGoalDoc
 import com.example.data.NoteCategoryDoc
 import com.example.data.StudyDoubtDoc
-import com.example.data.StudyFolderDoc
 import com.example.data.TodoTaskDoc
 import com.example.ui.components.GoldButton
 import com.example.ui.screens.AiChatDialog
 import com.example.ui.screens.ConnectScreen
+import com.example.ui.screens.DualCalendarScreen
 import com.example.ui.screens.HomeWorkspaceScreen
 import com.example.ui.screens.NotepadScreen
 import com.example.ui.screens.PlannerScreen
@@ -99,10 +99,15 @@ import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
 
 private enum class HomeToolPanel {
-    CALENDAR,
+    DUAL_CALENDAR,
+    TODO_LIST,
+    NOTES_FOLDERS,
+    GOAL_STREAK
+}
+
+private enum class NotesFoldersSubTab {
     NOTES,
-    GOAL_STREAK,
-    STUDY_FOLDERS
+    FOLDERS
 }
 
 @Composable
@@ -182,10 +187,10 @@ fun NoorStudyApp(
     onDeleteDoubt: (String) -> Unit,
     onAddDoubtSolution: (doubtId: String, text: String, photoLocalPath: String, videoLabel: String) -> Unit,
     onDeleteDoubtSolution: (String) -> Unit,
-    onSelectAiMentorMode: (AiMentorMode) -> Unit,
-    onSelectEnglishLevel: (EnglishPracticeLevel) -> Unit,
+    onClearLastPostedDoubtPrompt: () -> Unit,
+    onSendDoubtSolveRequest: (doubt: StudyDoubtDoc, recipient: ConnectPeerDoc, note: String) -> Unit,
+    onRespondToDoubtRequest: (requestId: String, status: String) -> Unit,
     onSendAiMessage: (String) -> Unit,
-    onGenerateAiImage: (String) -> Unit,
     onNewAiChat: () -> Unit,
     onSelectAiSession: (String) -> Unit,
     onDeleteAiSession: (String) -> Unit,
@@ -198,6 +203,7 @@ fun NoorStudyApp(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAiChat by rememberSaveable { mutableStateOf(false) }
     var activeToolPanel by rememberSaveable { mutableStateOf<HomeToolPanel?>(null) }
+    var notesFoldersSubTab by rememberSaveable { mutableStateOf(NotesFoldersSubTab.NOTES) }
     var showAccountModal by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(messages) {
@@ -222,9 +228,14 @@ fun NoorStudyApp(
     }
 
     val topBarTitle = when (uiState.activeTab) {
-        NoorTab.HOME -> stringResource(R.string.nav_home)
+        NoorTab.HOME -> stringResource(R.string.app_name)
         NoorTab.CONNECT -> stringResource(R.string.nav_connect)
         NoorTab.PROFILE -> stringResource(R.string.nav_profile)
+    }
+    val topBarSubtitle = if (uiState.activeTab == NoorTab.HOME) {
+        stringResource(R.string.app_header_subtitle)
+    } else {
+        null
     }
 
     val completedGoalsToday = remember(uiState.dailyStudyGoals, uiState.todayDateKey) {
@@ -241,6 +252,7 @@ fun NoorStudyApp(
         topBar = {
             CleanWorkspaceHeader(
                 pageTitle = topBarTitle,
+                pageSubtitle = topBarSubtitle,
                 userName = uiState.userName,
                 isGuest = uiState.isGuest,
                 currentStreak = uiState.streakStats.currentStreak,
@@ -335,17 +347,16 @@ fun NoorStudyApp(
                             studyFilesCount = uiState.studyFiles.size,
                             completedGoalsCount = completedGoalsToday,
                             totalGoalsCount = uiState.dailyStudyGoals.size,
-                            currentStreak = uiState.streakStats.currentStreak,
                             isCheckedInToday = uiState.streakStats.isTappedToday,
                             eventName = uiState.eventName,
                             eventDateIso = uiState.eventDateIso,
                             countdown = uiState.countdown,
                             otherEvents = uiState.otherEvents,
+                            onOpenDualCalendar = { activeToolPanel = HomeToolPanel.DUAL_CALENDAR },
                             onOpenAiHelper = { showAiChat = true },
-                            onOpenCalendar = { activeToolPanel = HomeToolPanel.CALENDAR },
-                            onOpenNotes = { activeToolPanel = HomeToolPanel.NOTES },
+                            onOpenTodoList = { activeToolPanel = HomeToolPanel.TODO_LIST },
+                            onOpenNotesAndFolders = { activeToolPanel = HomeToolPanel.NOTES_FOLDERS },
                             onOpenGoalStreak = { activeToolPanel = HomeToolPanel.GOAL_STREAK },
-                            onOpenStudyFolders = { activeToolPanel = HomeToolPanel.STUDY_FOLDERS },
                             onQuickCompleteNextGoal = onQuickCompleteNextGoal,
                             onUpdateMainCountdown = onUpdateMainCountdown,
                             onAddEvent = onAddCountdownEvent,
@@ -354,14 +365,23 @@ fun NoorStudyApp(
 
                         NoorTab.CONNECT -> ConnectScreen(
                             currentUserId = uiState.currentUserId,
+                            isGuest = uiState.isGuest,
                             doubts = uiState.doubts,
                             solutions = uiState.doubtSolutions,
+                            connectPeers = uiState.connectPeers,
+                            incomingRequests = uiState.incomingDoubtRequests,
+                            sentRequests = uiState.sentDoubtRequests,
+                            lastPostedDoubtId = uiState.lastPostedDoubtId,
+                            onClearLastPostedDoubt = onClearLastPostedDoubtPrompt,
                             onPostDoubt = onPostDoubt,
                             onToggleDoubtUpvote = onToggleDoubtUpvote,
                             onToggleDoubtSolved = onToggleDoubtSolved,
                             onDeleteDoubt = onDeleteDoubt,
                             onAddSolution = onAddDoubtSolution,
-                            onDeleteSolution = onDeleteDoubtSolution
+                            onDeleteSolution = onDeleteDoubtSolution,
+                            onSendDoubtRequest = onSendDoubtSolveRequest,
+                            onRespondToDoubtRequest = onRespondToDoubtRequest,
+                            onSignInClick = onSignInClick
                         )
 
                         NoorTab.PROFILE -> ProfileScreen(
@@ -419,20 +439,34 @@ fun NoorStudyApp(
         )
     }
 
-    // Full-screen Clean Page Views with Top Back Button for To-Do, Notes & PYQs, Goal & Streak, and Study Folders
+    // Full-screen Clean Page Views with Top Back Button for Dual Calendar, To-Do, Notes & Folders, and Goal & Streak
     activeToolPanel?.let { panel ->
         val panelTitle = when (panel) {
-            HomeToolPanel.CALENDAR -> stringResource(R.string.block_todo_title)
-            HomeToolPanel.NOTES -> stringResource(R.string.block_notes_title)
+            HomeToolPanel.DUAL_CALENDAR -> stringResource(R.string.block_dual_cal_title)
+            HomeToolPanel.TODO_LIST -> stringResource(R.string.block_todo_title)
+            HomeToolPanel.NOTES_FOLDERS -> stringResource(R.string.block_notes_folders_title)
             HomeToolPanel.GOAL_STREAK -> stringResource(R.string.block_goal_streak_title)
-            HomeToolPanel.STUDY_FOLDERS -> stringResource(R.string.block_folders_title)
         }
         ToolPanelOverlay(
             title = panelTitle,
             onDismiss = { activeToolPanel = null }
         ) {
             when (panel) {
-                HomeToolPanel.CALENDAR -> PlannerScreen(
+                HomeToolPanel.DUAL_CALENDAR -> DualCalendarScreen(
+                    todayDateKey = uiState.todayDateKey,
+                    hijriDayOffset = uiState.hijriDayOffset,
+                    allTasks = uiState.todoTasks,
+                    primaryEventName = uiState.eventName,
+                    primaryEventDateIso = uiState.eventDateIso,
+                    otherEvents = uiState.otherEvents,
+                    onChangeHijriDayOffset = onChangeHijriDayOffset,
+                    onSaveTask = onSaveTodoTask,
+                    onToggleTaskCompleted = onToggleTodoTaskCompleted,
+                    onDeleteTask = onDeleteTodoTask,
+                    onAddEvent = onAddCountdownEvent
+                )
+
+                HomeToolPanel.TODO_LIST -> PlannerScreen(
                     todayDateKey = uiState.todayDateKey,
                     hijriDayOffset = uiState.hijriDayOffset,
                     allTasks = uiState.todoTasks,
@@ -442,20 +476,90 @@ fun NoorStudyApp(
                     onDeleteTask = onDeleteTodoTask
                 )
 
-                HomeToolPanel.NOTES -> NotepadScreen(
-                    categories = uiState.categories,
-                    notes = uiState.notes,
-                    activeFilter = uiState.activeFilter,
-                    searchQuery = uiState.searchQuery,
-                    onSearchQueryChange = onSearchQueryChange,
-                    onSelectFilter = onSelectFilter,
-                    onAddCategory = onAddCategory,
-                    onDeleteCategory = onDeleteCategory,
-                    onSaveNote = onSaveNote,
-                    onDeleteNote = onDeleteNote
-                )
+                HomeToolPanel.NOTES_FOLDERS -> Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.buttonSurface)
+                            .border(1.dp, colors.buttonBorder, RoundedCornerShape(14.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val notesSelected = notesFoldersSubTab == NotesFoldersSubTab.NOTES
+                        val foldersSelected = notesFoldersSubTab == NotesFoldersSubTab.FOLDERS
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (notesSelected) colors.gold else Color.Transparent)
+                                .clickable { notesFoldersSubTab = NotesFoldersSubTab.NOTES }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("notes_folders_tab_notes"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tab_notes_pyqs),
+                                color = if (notesSelected) colors.textOnGold else colors.textBody,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (foldersSelected) colors.sky else Color.Transparent)
+                                .clickable { notesFoldersSubTab = NotesFoldersSubTab.FOLDERS }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("notes_folders_tab_folders"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tab_study_folders),
+                                color = if (foldersSelected) colors.textOnGold else colors.textBody,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (notesFoldersSubTab == NotesFoldersSubTab.NOTES) {
+                        NotepadScreen(
+                            categories = uiState.categories,
+                            notes = uiState.notes,
+                            activeFilter = uiState.activeFilter,
+                            searchQuery = uiState.searchQuery,
+                            onSearchQueryChange = onSearchQueryChange,
+                            onSelectFilter = onSelectFilter,
+                            onAddCategory = onAddCategory,
+                            onDeleteCategory = onDeleteCategory,
+                            onSaveNote = onSaveNote,
+                            onDeleteNote = onDeleteNote
+                        )
+                    } else {
+                        StudyFoldersScreen(
+                            folders = uiState.studyFolders,
+                            files = uiState.studyFiles,
+                            onAddFolder = onAddStudyFolder,
+                            onDeleteFolder = onDeleteStudyFolder,
+                            onAddFile = onAddStudyFile,
+                            onDeleteFile = onDeleteStudyFile
+                        )
+                    }
+                }
 
                 HomeToolPanel.GOAL_STREAK -> StudyBellScreen(
+                    currentUserId = uiState.currentUserId,
                     todayDateKey = uiState.todayDateKey,
                     dailyGoals = uiState.dailyStudyGoals,
                     currentStreak = uiState.streakStats.currentStreak,
@@ -471,15 +575,6 @@ fun NoorStudyApp(
                     onRingStudyBell = onRingStudyBell,
                     onToggleSound = onToggleSound
                 )
-
-                HomeToolPanel.STUDY_FOLDERS -> StudyFoldersScreen(
-                    folders = uiState.studyFolders,
-                    files = uiState.studyFiles,
-                    onAddFolder = onAddStudyFolder,
-                    onDeleteFolder = onDeleteStudyFolder,
-                    onAddFile = onAddStudyFile,
-                    onDeleteFile = onDeleteStudyFile
-                )
             }
         }
     }
@@ -490,16 +585,10 @@ fun NoorStudyApp(
             activeSessionId = aiChatState.activeSessionId,
             sessions = aiChatState.sessions,
             messages = aiChatState.messages,
-            mentorMode = aiChatState.mentorMode,
-            englishLevel = aiChatState.englishLevel,
             isLoading = aiChatState.isLoading,
-            isGeneratingImage = aiChatState.isGeneratingImage,
             streamingReplyText = aiChatState.streamingReplyText,
             errorMessage = aiChatState.errorMessage,
-            onSelectMentorMode = onSelectAiMentorMode,
-            onSelectEnglishLevel = onSelectEnglishLevel,
             onSendMessage = onSendAiMessage,
-            onGenerateImage = onGenerateAiImage,
             onNewChat = onNewAiChat,
             onSelectSession = onSelectAiSession,
             onDeleteSession = onDeleteAiSession,
@@ -711,6 +800,7 @@ private fun ToolPanelOverlay(
 @Composable
 private fun CleanWorkspaceHeader(
     pageTitle: String,
+    pageSubtitle: String?,
     userName: String,
     isGuest: Boolean,
     currentStreak: Int,
@@ -750,52 +840,68 @@ private fun CleanWorkspaceHeader(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(colors.goldBadgeFill)
-                        .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(11.dp)),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(colors.darkHeroStart, colors.brandDeep)
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.MenuBook,
                         contentDescription = stringResource(R.string.cd_app_logo),
-                        tint = colors.goldBright,
-                        modifier = Modifier.size(18.dp)
+                        tint = colors.amberBright,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                Text(
-                    text = pageTitle,
-                    color = colors.textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("header_title")
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.buttonSurface)
-                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = if (isGuest) {
-                            stringResource(R.string.pill_guest_mode)
-                        } else {
-                            stringResource(R.string.pill_cloud_synced)
-                        },
-                        color = colors.textSecondary,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = pageTitle,
+                            color = colors.textPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("header_title")
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.buttonSurface)
+                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = if (isGuest) {
+                                    stringResource(R.string.pill_guest_mode)
+                                } else {
+                                    stringResource(R.string.pill_cloud_synced)
+                                },
+                                color = colors.textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (!pageSubtitle.isNullOrBlank()) {
+                        Text(
+                            text = pageSubtitle,
+                            color = colors.textSecondary,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 

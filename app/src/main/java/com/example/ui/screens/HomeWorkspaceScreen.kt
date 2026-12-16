@@ -11,13 +11,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,16 +24,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,11 +60,6 @@ import com.example.ui.components.formatTargetDateDisplay
 import com.example.ui.theme.NoorStudyThemeTokens
 import com.example.util.HijriCalendar
 
-private val TodoVioletBg = Color(0xFFEDE9FE)
-private val TodoVioletTint = Color(0xFF6D28D9)
-private val FolderRoseBg = Color(0xFFFCE7F3)
-private val FolderRoseTint = Color(0xFFBE185D)
-
 @Composable
 fun HomeWorkspaceScreen(
     todayDateText: String,
@@ -80,17 +71,16 @@ fun HomeWorkspaceScreen(
     studyFilesCount: Int,
     completedGoalsCount: Int,
     totalGoalsCount: Int,
-    currentStreak: Int,
     isCheckedInToday: Boolean,
     eventName: String,
     eventDateIso: String,
     countdown: CountdownParts,
     otherEvents: List<CountdownEventUiItem>,
+    onOpenDualCalendar: () -> Unit,
     onOpenAiHelper: () -> Unit,
-    onOpenCalendar: () -> Unit,
-    onOpenNotes: () -> Unit,
+    onOpenTodoList: () -> Unit,
+    onOpenNotesAndFolders: () -> Unit,
     onOpenGoalStreak: () -> Unit,
-    onOpenStudyFolders: () -> Unit,
     onQuickCompleteNextGoal: () -> Unit,
     onUpdateMainCountdown: (name: String, dateIsoLocal: String) -> Unit,
     onAddEvent: (name: String, dateIsoLocal: String) -> Unit,
@@ -118,11 +108,8 @@ fun HomeWorkspaceScreen(
     } else {
         isCheckedInToday
     }
-    val goalProgress = when {
-        totalGoalsCount > 0 -> (completedGoalsCount.toFloat() / totalGoalsCount.toFloat()).coerceIn(0f, 1f)
-        isCheckedInToday -> 1f
-        else -> 0f
-    }
+
+    val combinedNotesAndFilesCount = notesCount + studyFilesCount
 
     val pulseTransition = rememberInfiniteTransition(label = "live_countdown_dot")
     val liveDotAlpha by pulseTransition.animateFloat(
@@ -140,9 +127,9 @@ fun HomeWorkspaceScreen(
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         // =================================================================
-        // TOP HALF: Adaptive 5-Block Study Workspace Grid
+        // TOP HALF: 5 Horizontal Full-Width Study Compartments
         // =================================================================
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -177,188 +164,90 @@ fun HomeWorkspaceScreen(
                 }
             }
 
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val useThreeColumns = maxWidth >= 560.dp
-                if (useThreeColumns) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            StudyTileBlock(
-                                icon = Icons.Outlined.AutoAwesome,
-                                iconBg = colors.goldBadgeFill,
-                                iconTint = colors.gold,
-                                badgeText = stringResource(R.string.block_ai_badge),
-                                badgeBg = colors.buttonSurface,
-                                badgeTint = colors.textBody,
-                                title = stringResource(R.string.block_ai_title),
-                                subtitle = stringResource(R.string.block_ai_subtitle),
-                                onClick = onOpenAiHelper,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_ai")
-                            )
-                            StudyTileBlock(
-                                icon = Icons.Outlined.CheckBox,
-                                iconBg = TodoVioletBg,
-                                iconTint = TodoVioletTint,
-                                badgeText = stringResource(R.string.block_todo_badge, todoTasksCount),
-                                badgeBg = colors.buttonSurface,
-                                badgeTint = colors.textBody,
-                                title = stringResource(R.string.block_todo_title),
-                                subtitle = stringResource(R.string.block_todo_subtitle),
-                                onClick = onOpenCalendar,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_calendar")
-                            )
-                            StudyTileBlock(
-                                icon = Icons.Outlined.Description,
-                                iconBg = colors.checkFill,
-                                iconTint = colors.emerald,
-                                badgeText = stringResource(R.string.block_notes_badge, notesCount),
-                                badgeBg = colors.buttonSurface,
-                                badgeTint = colors.textBody,
-                                title = stringResource(R.string.block_notes_title),
-                                subtitle = stringResource(R.string.block_notes_subtitle),
-                                onClick = onOpenNotes,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_notes")
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            GoalStreakTileBlock(
-                                badgeText = goalDoneBadge,
-                                progress = goalProgress,
-                                allGoalsDone = allGoalsDone,
-                                onOpenGoalStreak = onOpenGoalStreak,
-                                onQuickCompleteNextGoal = onQuickCompleteNextGoal,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_goal_streak")
-                            )
-                            StudyTileBlock(
-                                icon = Icons.Outlined.Folder,
-                                iconBg = FolderRoseBg,
-                                iconTint = FolderRoseTint,
-                                badgeText = stringResource(R.string.block_folders_count_badge, studyFoldersCount),
-                                badgeBg = colors.buttonSurface,
-                                badgeTint = colors.textBody,
-                                title = stringResource(R.string.block_folders_title),
-                                subtitle = stringResource(R.string.block_folders_subtitle),
-                                onClick = onOpenStudyFolders,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_study_folders")
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
+            // 1. Dual Calendar (Hijri + Normal Side-by-Side)
+            HorizontalCompartmentRow(
+                icon = Icons.Outlined.CalendarMonth,
+                iconBg = colors.skySoft,
+                iconTint = colors.sky,
+                title = stringResource(R.string.block_dual_cal_title),
+                subtitle = stringResource(R.string.block_dual_cal_subtitle),
+                badgeText = stringResource(R.string.block_dual_cal_badge),
+                badgeBg = colors.skySoft,
+                badgeTint = colors.sky,
+                onClick = onOpenDualCalendar,
+                modifier = Modifier.testTag("home_block_dual_calendar")
+            )
+
+            // 2. AI Mentor
+            HorizontalCompartmentRow(
+                icon = Icons.Outlined.AutoAwesome,
+                iconBg = colors.goldBadgeFill,
+                iconTint = colors.gold,
+                title = stringResource(R.string.block_ai_title),
+                subtitle = stringResource(R.string.block_ai_subtitle),
+                badgeText = stringResource(R.string.block_ai_badge),
+                badgeBg = colors.goldBadgeFill,
+                badgeTint = colors.gold,
+                onClick = onOpenAiHelper,
+                modifier = Modifier.testTag("home_block_ai")
+            )
+
+            // 3. To-Do List
+            HorizontalCompartmentRow(
+                icon = Icons.Outlined.CheckBox,
+                iconBg = colors.purpleSoft,
+                iconTint = colors.purple,
+                title = stringResource(R.string.block_todo_title),
+                subtitle = stringResource(R.string.block_todo_subtitle),
+                badgeText = stringResource(R.string.block_todo_badge, todoTasksCount),
+                badgeBg = colors.purpleSoft,
+                badgeTint = colors.purple,
+                onClick = onOpenTodoList,
+                modifier = Modifier.testTag("home_block_calendar")
+            )
+
+            // 4. Notes & Study Folders
+            HorizontalCompartmentRow(
+                icon = Icons.Outlined.FolderOpen,
+                iconBg = colors.checkFill,
+                iconTint = colors.emerald,
+                title = stringResource(R.string.block_notes_folders_title),
+                subtitle = stringResource(R.string.block_notes_folders_subtitle),
+                badgeText = if (combinedNotesAndFilesCount > 0) {
+                    stringResource(R.string.block_notes_folders_badge, combinedNotesAndFilesCount)
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Row 1: AI Mentor + To-Do List
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            StudyTileBlock(
-                                icon = Icons.Outlined.AutoAwesome,
-                                iconBg = colors.goldBadgeFill,
-                                iconTint = colors.gold,
-                                badgeText = stringResource(R.string.block_ai_badge),
-                                badgeBg = colors.buttonSurface,
-                                badgeTint = colors.textBody,
-                                title = stringResource(R.string.block_ai_title),
-                                subtitle = stringResource(R.string.block_ai_subtitle),
-                                onClick = onOpenAiHelper,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_ai")
-                            )
-                            StudyTileBlock(
-                                icon = Icons.Outlined.CheckBox,
-                                iconBg = TodoVioletBg,
-                                iconTint = TodoVioletTint,
-                                badgeText = stringResource(R.string.block_todo_badge, todoTasksCount),
-                                badgeBg = colors.buttonSurface,
-                                badgeTint = colors.textBody,
-                                title = stringResource(R.string.block_todo_title),
-                                subtitle = stringResource(R.string.block_todo_subtitle),
-                                onClick = onOpenCalendar,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_calendar")
-                            )
-                        }
+                    stringResource(R.string.block_folders_count_badge, studyFoldersCount)
+                },
+                badgeBg = colors.checkFill,
+                badgeTint = colors.emerald,
+                onClick = onOpenNotesAndFolders,
+                modifier = Modifier.testTag("home_block_notes")
+            )
 
-                        // Row 2: Notes & PYQs + Goal & Streak
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            StudyTileBlock(
-                                icon = Icons.Outlined.Description,
-                                iconBg = colors.checkFill,
-                                iconTint = colors.emerald,
-                                badgeText = stringResource(R.string.block_notes_badge, notesCount),
-                                badgeBg = colors.buttonSurface,
-                                badgeTint = colors.textBody,
-                                title = stringResource(R.string.block_notes_title),
-                                subtitle = stringResource(R.string.block_notes_subtitle),
-                                onClick = onOpenNotes,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_notes")
-                            )
-                            GoalStreakTileBlock(
-                                badgeText = goalDoneBadge,
-                                progress = goalProgress,
-                                allGoalsDone = allGoalsDone,
-                                onOpenGoalStreak = onOpenGoalStreak,
-                                onQuickCompleteNextGoal = onQuickCompleteNextGoal,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_block_goal_streak")
-                            )
-                        }
-
-                        // Row 3: Full-Width 5th Block — Folders
-                        StudyFoldersWideBlock(
-                            foldersCount = studyFoldersCount,
-                            filesCount = studyFilesCount,
-                            onClick = onOpenStudyFolders,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("home_block_study_folders")
-                        )
-                    }
-                }
-            }
+            // 5. Goal & Streak (with quick inline +1 goal action)
+            HorizontalCompartmentRow(
+                icon = Icons.Outlined.TrackChanges,
+                iconBg = colors.amberSurface,
+                iconTint = colors.amber,
+                title = stringResource(R.string.block_goal_streak_title),
+                subtitle = stringResource(R.string.block_goal_streak_subtitle),
+                badgeText = goalDoneBadge,
+                badgeBg = colors.amberSurface,
+                badgeTint = colors.amber,
+                actionLabel = if (allGoalsDone) {
+                    stringResource(R.string.block_checked_in_done)
+                } else {
+                    stringResource(R.string.block_quick_check_short)
+                },
+                actionBg = if (allGoalsDone) colors.checkFill else colors.goldBadgeFill,
+                actionTint = if (allGoalsDone) colors.emerald else colors.gold,
+                onActionClick = onQuickCompleteNextGoal,
+                onClick = onOpenGoalStreak,
+                modifier = Modifier.testTag("home_block_goal_streak")
+            )
         }
 
-        // Hairline Divider separating Study Workspace Blocks from Unboxed Countdown Canvas
+        // Hairline Divider separating Compartments from Unboxed Countdown Canvas
         HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
 
         // =================================================================
@@ -371,7 +260,6 @@ fun HomeWorkspaceScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Header row: LIVE COUNTDOWN dot + Edit Timer & + Add Event buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -403,9 +291,9 @@ fun HomeWorkspaceScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(colors.buttonSurface)
-                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(9.dp))
+                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(10.dp))
                                 .clickable { showEditPrimaryDialog = true }
                                 .defaultMinSize(minHeight = 36.dp)
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -422,7 +310,7 @@ fun HomeWorkspaceScreen(
 
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(colors.gold)
                                 .clickable { showAddEventDialog = true }
                                 .defaultMinSize(minHeight = 36.dp)
@@ -461,7 +349,7 @@ fun HomeWorkspaceScreen(
                     )
                 }
 
-                // Centered 4-column DAYS / HOURS / MINS / SECS units with bottom border
+                // 4-column DAYS / HOURS / MINS / SECS directly on open canvas
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -493,7 +381,7 @@ fun HomeWorkspaceScreen(
                         value = countdown.secs,
                         label = stringResource(R.string.label_secs),
                         valueColor = colors.gold,
-                        underlineColor = colors.gold.copy(alpha = 0.55f),
+                        underlineColor = colors.gold.copy(alpha = 0.65f),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -559,127 +447,51 @@ fun HomeWorkspaceScreen(
 }
 
 @Composable
-private fun StudyTileBlock(
+private fun HorizontalCompartmentRow(
     icon: ImageVector,
     iconBg: Color,
     iconTint: Color,
+    title: String,
+    subtitle: String,
     badgeText: String,
     badgeBg: Color,
     badgeTint: Color,
-    title: String,
-    subtitle: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    actionBg: Color = Color.Transparent,
+    actionTint: Color = Color.Transparent,
+    onActionClick: (() -> Unit)? = null
 ) {
     val colors = NoorStudyThemeTokens.colors
     Surface(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 70.dp),
+        shape = RoundedCornerShape(18.dp),
         color = colors.cardSurface,
         border = BorderStroke(1.dp, colors.cardBorder),
-        shadowElevation = 2.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(15.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(iconBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = iconTint,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(badgeBg)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        color = badgeTint,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = title,
-                    color = colors.textPrimary,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    color = colors.textSecondary,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudyFoldersWideBlock(
-    foldersCount: Int,
-    filesCount: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = NoorStudyThemeTokens.colors
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = colors.cardSurface,
-        border = BorderStroke(1.dp, colors.cardBorder),
-        shadowElevation = 2.dp
+        shadowElevation = 1.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(FolderRoseBg),
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Folder,
-                    contentDescription = stringResource(R.string.block_folders_title),
-                    tint = FolderRoseTint,
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -689,119 +501,7 @@ private fun StudyFoldersWideBlock(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.block_folders_title),
-                    color = colors.textPrimary,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(R.string.block_folders_subtitle),
-                    color = colors.textSecondary,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.buttonSurface)
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = if (filesCount > 0) {
-                        stringResource(R.string.block_folders_files_summary, foldersCount, filesCount)
-                    } else {
-                        stringResource(R.string.block_folders_count_badge, foldersCount)
-                    },
-                    color = colors.textBody,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-
-            Icon(
-                imageVector = Icons.Outlined.ChevronRight,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun GoalStreakTileBlock(
-    badgeText: String,
-    progress: Float,
-    allGoalsDone: Boolean,
-    onOpenGoalStreak: () -> Unit,
-    onQuickCompleteNextGoal: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = NoorStudyThemeTokens.colors
-    Surface(
-        onClick = onOpenGoalStreak,
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = colors.cardSurface,
-        border = BorderStroke(1.dp, colors.cardBorder),
-        shadowElevation = 2.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.amberSurface),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.TrackChanges,
-                        contentDescription = stringResource(R.string.block_goal_streak_title),
-                        tint = colors.amber,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.buttonSurface)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        color = colors.textBody,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.block_goal_streak_title),
+                    text = title,
                     color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -809,49 +509,59 @@ private fun GoalStreakTileBlock(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = stringResource(R.string.block_goal_streak_subtitle),
+                    text = subtitle,
                     color = colors.textSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 14.5.sp,
-                    maxLines = 2,
+                    fontSize = 12.sp,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
 
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = colors.emerald,
-                    trackColor = colors.buttonSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (allGoalsDone) colors.checkFill else colors.goldBadgeFill)
-                        .clickable(onClick = onQuickCompleteNextGoal)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("home_quick_checkin_button"),
-                    contentAlignment = Alignment.Center
+                        .background(badgeBg)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = if (allGoalsDone) {
-                            stringResource(R.string.block_checked_in_done)
-                        } else {
-                            stringResource(R.string.block_complete_next_goal)
-                        },
-                        color = if (allGoalsDone) colors.emerald else colors.gold,
+                        text = badgeText,
+                        color = badgeTint,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                 }
+
+                if (actionLabel != null && onActionClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(actionBg)
+                            .clickable(onClick = onActionClick)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                            .testTag("home_quick_checkin_button")
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            color = actionTint,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
+
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

@@ -1,55 +1,25 @@
 package com.example.ai
 
 import android.content.Context
-import android.graphics.Bitmap
 import com.example.ui.screens.AiChatMessage
 import com.example.ui.screens.AiChatSession
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 
 /**
- * Lightweight on-device persistence for per-user AI chat sessions and generated images
+ * Lightweight on-device persistence for per-user text AI chat sessions
  * so users can browse chat history, switch chats, start new chats, or delete chats cleanly.
  */
 class AiChatStorage(context: Context, private val sessionNamespace: String) {
 
-    private val appContext = context.applicationContext
-
-    private val prefs = appContext.getSharedPreferences(
+    private val prefs = context.applicationContext.getSharedPreferences(
         "noorstudy_ai_chats",
         Context.MODE_PRIVATE
     )
 
-    private val imagesDir: File
-        get() = File(appContext.filesDir, "ai_images_$sessionNamespace").apply {
-            if (!exists()) mkdirs()
-        }
-
     private val storageKey: String
         get() = "sessions_$sessionNamespace"
-
-    suspend fun saveImageBitmap(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val outFile = File(imagesDir, "${UUID.randomUUID()}.png")
-            FileOutputStream(outFile).use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 92, stream)
-            }
-            outFile.absolutePath
-        }.getOrNull()
-    }
-
-    fun deleteImageFiles(paths: Iterable<String?>) {
-        paths.forEach { path ->
-            if (!path.isNullOrBlank()) {
-                runCatching { File(path).delete() }
-            }
-        }
-    }
 
     fun loadSessions(): List<AiChatSession> {
         val raw = prefs.getString(storageKey, null) ?: return emptyList()
@@ -60,8 +30,6 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
                 val msgsArr = obj.optJSONArray("messages") ?: JSONArray()
                 val msgs = (0 until msgsArr.length()).mapNotNull { mIdx ->
                     val mObj = msgsArr.optJSONObject(mIdx) ?: return@mapNotNull null
-                    val rawPath = mObj.optString("imagePath", "").takeIf { it.isNotEmpty() }
-                    val validImagePath = rawPath?.takeIf { File(it).exists() }
                     val linksArr = mObj.optJSONArray("studyLinks")
                     val links = if (linksArr != null) {
                         (0 until linksArr.length()).mapNotNull { lIdx ->
@@ -84,7 +52,6 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
                         actionBadge = mObj.optString("actionBadge", "").takeIf { it.isNotEmpty() },
                         exactCountdownText = mObj.optString("exactCountdownText", "").takeIf { it.isNotEmpty() },
                         hasTimerAction = mObj.optBoolean("hasTimerAction", false),
-                        imagePath = validImagePath,
                         studyLinks = links
                     )
                 }
@@ -121,7 +88,6 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
                         put("actionBadge", msg.actionBadge.orEmpty())
                         put("exactCountdownText", msg.exactCountdownText.orEmpty())
                         put("hasTimerAction", msg.hasTimerAction)
-                        put("imagePath", msg.imagePath.orEmpty())
                         put("studyLinks", linksArr)
                     }
                 )
@@ -140,6 +106,5 @@ class AiChatStorage(context: Context, private val sessionNamespace: String) {
 
     fun clearAll() {
         prefs.edit().remove(storageKey).apply()
-        runCatching { imagesDir.deleteRecursively() }
     }
 }

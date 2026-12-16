@@ -14,6 +14,9 @@ interface NoorStudyDataSource {
     fun observeDoubtSolutions(uid: String): Flow<List<DoubtSolutionDoc>>
     fun observeStudyFolders(uid: String): Flow<List<StudyFolderDoc>>
     fun observeStudyFiles(uid: String): Flow<List<StudyFileDoc>>
+    fun observeConnectPeers(uid: String): Flow<List<ConnectPeerDoc>>
+    fun observeIncomingDoubtRequests(uid: String): Flow<List<DoubtRequestDoc>>
+    fun observeSentDoubtRequests(uid: String): Flow<List<DoubtRequestDoc>>
 
     suspend fun ensureUserInitialized(initialName: String?, initialEmail: String?): Result<Unit>
     suspend fun updateMainCountdown(eventName: String?, dateIsoLocal: String): Result<Unit>
@@ -81,7 +84,7 @@ interface NoorStudyDataSource {
         photoPreset: String,
         photoLocalPath: String,
         videoLabel: String
-    ): Result<Unit>
+    ): Result<String>
     suspend fun toggleDoubtUpvote(doubtId: String, currentUpvoterIds: List<String>): Result<Unit>
     suspend fun setDoubtSolved(doubtId: String, solved: Boolean): Result<Unit>
     suspend fun deleteDoubt(doubtId: String): Result<Unit>
@@ -93,5 +96,13 @@ interface NoorStudyDataSource {
         videoLabel: String
     ): Result<Unit>
     suspend fun deleteDoubtSolution(solutionId: String): Result<Unit>
+    suspend fun sendDoubtSolveRequest(
+        doubt: StudyDoubtDoc,
+        recipient: ConnectPeerDoc,
+        senderName: String,
+        note: String
+    ): Result<Unit>
+    suspend fun respondToDoubtRequest(requestId: String, status: String): Result<Unit>
+    suspend fun deleteDoubtRequest(requestId: String): Result<Unit>
     suspend fun resetUserData(): Result<Unit>
 }

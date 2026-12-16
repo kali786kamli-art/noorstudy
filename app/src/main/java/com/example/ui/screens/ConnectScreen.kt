@@ -17,17 +17,21 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Add
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -49,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +76,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.R
+import com.example.data.ConnectPeerDoc
+import com.example.data.DoubtRequestDoc
 import com.example.data.DoubtSolutionDoc
 import com.example.data.StudyDoubtDoc
 import com.example.ui.components.EmeraldTextField
@@ -101,8 +110,14 @@ private data class SenderProfilePopupData(
 @Composable
 fun ConnectScreen(
     currentUserId: String,
+    isGuest: Boolean,
     doubts: List<StudyDoubtDoc>,
     solutions: List<DoubtSolutionDoc>,
+    connectPeers: List<ConnectPeerDoc>,
+    incomingRequests: List<DoubtRequestDoc>,
+    sentRequests: List<DoubtRequestDoc>,
+    lastPostedDoubtId: String?,
+    onClearLastPostedDoubt: () -> Unit,
     onPostDoubt: (
         subject: String,
         topic: String,
@@ -116,6 +131,9 @@ fun ConnectScreen(
     onDeleteDoubt: (String) -> Unit,
     onAddSolution: (doubtId: String, text: String, photoLocalPath: String, videoLabel: String) -> Unit,
     onDeleteSolution: (String) -> Unit,
+    onSendDoubtRequest: (doubt: StudyDoubtDoc, recipient: ConnectPeerDoc, note: String) -> Unit,
+    onRespondToDoubtRequest: (requestId: String, status: String) -> Unit,
+    onSignInClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
@@ -135,6 +153,10 @@ fun ConnectScreen(
     // Browse & Solve Doubt filter state
     var subjectFilter by rememberSaveable { mutableStateOf("All") }
     var statusFilter by rememberSaveable { mutableStateOf(DoubtStatusFilter.OPEN) }
+    var autoExpandReplyDoubtId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Peer solve request picker target doubt
+    var requestTargetDoubt by remember { mutableStateOf<StudyDoubtDoc?>(null) }
 
     // Clean 3-field sender profile popup (Name, Streak, Class ONLY)
     var activeSenderPopup by remember { mutableStateOf<SenderProfilePopupData?>(null) }
@@ -170,6 +192,17 @@ fun ConnectScreen(
     val solutionsByDoubt = remember(solutions) {
         solutions.groupBy { it.doubtId }
     }
+    val sentRequestsByDoubt = remember(sentRequests) {
+        sentRequests.groupBy { it.doubtId }
+    }
+    val activeIncomingRequests = remember(incomingRequests) {
+        incomingRequests.filter {
+            it.status == DoubtRequestDoc.STATUS_PENDING || it.status == DoubtRequestDoc.STATUS_ACCEPTED
+        }
+    }
+    val recentlyPostedDoubt = remember(doubts, lastPostedDoubtId) {
+        lastPostedDoubtId?.let { id -> doubts.firstOrNull { it.id == id } }
+    }
     val openDoubtCount = remember(doubts) { doubts.count { !it.solved } }
     val myDoubts = remember(doubts, currentUserId) {
         doubts.filter { it.authorId == currentUserId }
@@ -190,6 +223,30 @@ fun ConnectScreen(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // =================================================================
+        // INCOMING PEER SOLVE REQUESTS FOR CURRENT USER
+        // =================================================================
+        if (activeIncomingRequests.isNotEmpty()) {
+            IncomingSolveRequestsSection(
+                requests = activeIncomingRequests,
+                onAcceptAndSolve = { req ->
+                    if (req.status == DoubtRequestDoc.STATUS_PENDING) {
+                        onRespondToDoubtRequest(req.id, DoubtRequestDoc.STATUS_ACCEPTED)
+                    }
+                    mode = ConnectMode.SOLVE
+                    subjectFilter = "All"
+                    statusFilter = DoubtStatusFilter.ALL
+                    autoExpandReplyDoubtId = req.doubtId
+                },
+                onMarkSolved = { req ->
+                    onRespondToDoubtRequest(req.id, DoubtRequestDoc.STATUS_SOLVED)
+                },
+                onDecline = { req ->
+                    onRespondToDoubtRequest(req.id, DoubtRequestDoc.STATUS_DECLINED)
+                }
+            )
+        }
+
         // =================================================================
         // TWO PROMINENT TOP MODE OPTIONS: Ask Doubt vs Browse & Solve Doubts
         // =================================================================
@@ -528,6 +585,15 @@ fun ConnectScreen(
                 }
             }
 
+            // Post-Doubt Prompt: Send direct solve request to a peer right after posting
+            if (recentlyPostedDoubt != null) {
+                PostDoubtSolveRequestBanner(
+                    doubt = recentlyPostedDoubt,
+                    onSendRequestClick = { requestTargetDoubt = recentlyPostedDoubt },
+                    onDismiss = onClearLastPostedDoubt
+                )
+            }
+
             // Recent Doubts Posted by User
             if (myDoubts.isNotEmpty()) {
                 Text(
@@ -542,7 +608,9 @@ fun ConnectScreen(
                     DoubtFeedCard(
                         doubt = doubt,
                         solutions = solutionsByDoubt[doubt.id].orEmpty(),
+                        sentRequests = sentRequestsByDoubt[doubt.id].orEmpty(),
                         currentUserId = currentUserId,
+                        autoExpandReply = autoExpandReplyDoubtId == doubt.id,
                         onOpenSenderProfile = {
                             activeSenderPopup = SenderProfilePopupData(
                                 name = doubt.authorName,
@@ -556,7 +624,8 @@ fun ConnectScreen(
                         onAddSolution = { text, photoPath, videoLabel ->
                             onAddSolution(doubt.id, text, photoPath, videoLabel)
                         },
-                        onDeleteSolution = onDeleteSolution
+                        onDeleteSolution = onDeleteSolution,
+                        onRequestPeer = { requestTargetDoubt = doubt }
                     )
                 }
             }
@@ -672,7 +741,9 @@ fun ConnectScreen(
                     DoubtFeedCard(
                         doubt = doubt,
                         solutions = solutionsByDoubt[doubt.id].orEmpty(),
+                        sentRequests = sentRequestsByDoubt[doubt.id].orEmpty(),
                         currentUserId = currentUserId,
+                        autoExpandReply = autoExpandReplyDoubtId == doubt.id,
                         onOpenSenderProfile = {
                             activeSenderPopup = SenderProfilePopupData(
                                 name = doubt.authorName,
@@ -685,12 +756,41 @@ fun ConnectScreen(
                         onDeleteDoubt = { onDeleteDoubt(doubt.id) },
                         onAddSolution = { text, photoPath, videoLabel ->
                             onAddSolution(doubt.id, text, photoPath, videoLabel)
+                            val matchingAccepted = activeIncomingRequests.firstOrNull {
+                                it.doubtId == doubt.id && it.status == DoubtRequestDoc.STATUS_ACCEPTED
+                            }
+                            if (matchingAccepted != null) {
+                                onRespondToDoubtRequest(matchingAccepted.id, DoubtRequestDoc.STATUS_SOLVED)
+                            }
+                            if (autoExpandReplyDoubtId == doubt.id) {
+                                autoExpandReplyDoubtId = null
+                            }
                         },
-                        onDeleteSolution = onDeleteSolution
+                        onDeleteSolution = onDeleteSolution,
+                        onRequestPeer = { requestTargetDoubt = doubt }
                     )
                 }
             }
         }
+    }
+
+    // Peer Solve Request Picker Modal
+    requestTargetDoubt?.let { targetDoubt ->
+        RequestPeerSolveDialog(
+            doubt = targetDoubt,
+            isGuest = isGuest,
+            currentUserId = currentUserId,
+            peers = connectPeers,
+            sentRequestsForDoubt = sentRequestsByDoubt[targetDoubt.id].orEmpty(),
+            onSendRequest = { peer, note ->
+                onSendDoubtRequest(targetDoubt, peer, note)
+            },
+            onSignInClick = {
+                requestTargetDoubt = null
+                onSignInClick()
+            },
+            onDismiss = { requestTargetDoubt = null }
+        )
     }
 
     // Clean Sender Profile Popup showing ONLY 3 basic details: Name, Streak, and Class
@@ -1015,17 +1115,21 @@ private fun LocalPhotoPreview(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DoubtFeedCard(
     doubt: StudyDoubtDoc,
     solutions: List<DoubtSolutionDoc>,
+    sentRequests: List<DoubtRequestDoc>,
     currentUserId: String,
+    autoExpandReply: Boolean,
     onOpenSenderProfile: () -> Unit,
     onToggleUpvote: () -> Unit,
     onToggleSolved: () -> Unit,
     onDeleteDoubt: () -> Unit,
     onAddSolution: (text: String, photoLocalPath: String, videoLabel: String) -> Unit,
-    onDeleteSolution: (String) -> Unit
+    onDeleteSolution: (String) -> Unit,
+    onRequestPeer: () -> Unit
 ) {
     val colors = NoorStudyThemeTokens.colors
     val context = LocalContext.current
@@ -1036,7 +1140,13 @@ private fun DoubtFeedCard(
     var replyText by remember(doubt.id) { mutableStateOf("") }
     var replyPhotoPath by remember(doubt.id) { mutableStateOf("") }
     var replyVideoLabel by remember(doubt.id) { mutableStateOf("") }
-    var showReplyComposer by remember(doubt.id) { mutableStateOf(false) }
+    var showReplyComposer by remember(doubt.id) { mutableStateOf(autoExpandReply) }
+
+    LaunchedEffect(autoExpandReply) {
+        if (autoExpandReply) {
+            showReplyComposer = true
+        }
+    }
 
     val replyPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -1222,73 +1332,96 @@ private fun DoubtFeedCard(
 
             HorizontalDivider(thickness = 1.dp, color = colors.barDivider)
 
-            // Social Action Bar: Upvote • Mark Solved • Reply / Solutions
-            Row(
+            // Social Action Bar: Upvote • Reply • Request Peer (Owner) • Mark Solved (Owner)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Upvote button
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isUpvoted) colors.goldBadgeFill else colors.buttonSurface)
+                        .border(
+                            1.dp,
+                            if (isUpvoted) colors.goldBadgeBorder else colors.buttonBorder,
+                            RoundedCornerShape(50)
+                        )
+                        .clickable(onClick = onToggleUpvote)
+                        .defaultMinSize(minHeight = 36.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("doubt_upvote_${doubt.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    // Upvote button
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (isUpvoted) colors.goldBadgeFill else colors.buttonSurface)
-                            .border(
-                                1.dp,
-                                if (isUpvoted) colors.goldBadgeBorder else colors.buttonBorder,
-                                RoundedCornerShape(50)
-                            )
-                            .clickable(onClick = onToggleUpvote)
-                            .defaultMinSize(minHeight = 36.dp)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("doubt_upvote_${doubt.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isUpvoted) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
-                            contentDescription = stringResource(R.string.connect_upvote),
-                            tint = if (isUpvoted) colors.gold else colors.textSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (upvoteCount > 0) "$upvoteCount" else stringResource(R.string.connect_upvote),
-                            color = if (isUpvoted) colors.brandDeep else colors.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Icon(
+                        imageVector = if (isUpvoted) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                        contentDescription = stringResource(R.string.connect_upvote),
+                        tint = if (isUpvoted) colors.gold else colors.textSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (upvoteCount > 0) "$upvoteCount" else stringResource(R.string.connect_upvote),
+                        color = if (isUpvoted) colors.brandDeep else colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
-                    // Reply / Solutions toggle
+                // Reply / Solutions toggle
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.goldBadgeFill)
+                        .clickable { showReplyComposer = !showReplyComposer }
+                        .defaultMinSize(minHeight = 36.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("doubt_reply_toggle_${doubt.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Forum,
+                        contentDescription = null,
+                        tint = colors.gold,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (solutions.isEmpty()) {
+                            stringResource(R.string.connect_write_solution)
+                        } else {
+                            stringResource(R.string.connect_solutions_count, solutions.size)
+                        },
+                        color = colors.brandDeep,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (isOwner && !doubt.solved) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(colors.goldBadgeFill)
-                            .clickable { showReplyComposer = !showReplyComposer }
+                            .background(colors.amberSurface)
+                            .border(1.dp, colors.amberBorder, RoundedCornerShape(50))
+                            .clickable(onClick = onRequestPeer)
                             .defaultMinSize(minHeight = 36.dp)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("doubt_reply_toggle_${doubt.id}"),
+                            .testTag("doubt_request_peer_${doubt.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Forum,
+                            imageVector = Icons.Outlined.PersonAdd,
                             contentDescription = null,
-                            tint = colors.gold,
+                            tint = colors.amber,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = if (solutions.isEmpty()) {
-                                stringResource(R.string.connect_write_solution)
-                            } else {
-                                stringResource(R.string.connect_solutions_count, solutions.size)
-                            },
-                            color = colors.brandDeep,
-                            fontSize = 12.sp,
+                            text = stringResource(R.string.connect_request_peer_button),
+                            color = colors.amber,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1320,6 +1453,28 @@ private fun DoubtFeedCard(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+
+            if (isOwner && sentRequests.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.connect_requested_peers_label),
+                        color = colors.textMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        sentRequests.forEach { req ->
+                            RequestStatusChip(
+                                peerName = req.recipientName,
+                                status = req.status
+                            )
+                        }
                     }
                 }
             }
@@ -1495,6 +1650,608 @@ private fun DoubtFeedCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PostDoubtSolveRequestBanner(
+    doubt: StudyDoubtDoc,
+    onSendRequestClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("post_doubt_request_banner"),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.amberSurface,
+        border = BorderStroke(1.dp, colors.amberBorder),
+        shadowElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.goldBadgeFill)
+                            .border(1.dp, colors.goldBadgeBorder, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PersonAdd,
+                            contentDescription = null,
+                            tint = colors.goldBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.connect_posted_prompt_title),
+                            color = colors.textPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = stringResource(R.string.connect_posted_prompt_subtitle),
+                            color = colors.textSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .testTag("dismiss_post_doubt_banner")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_close),
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            if (doubt.topic.isNotBlank() || doubt.description.isNotBlank()) {
+                Text(
+                    text = "${doubt.subject}: ${doubt.topic.ifBlank { doubt.description }}",
+                    color = colors.textBody,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            GoldButton(
+                onClick = onSendRequestClick,
+                cornerRadius = 14.dp,
+                minHeight = 46.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("post_doubt_send_request_cta")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.connect_request_peer_cta),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IncomingSolveRequestsSection(
+    requests: List<DoubtRequestDoc>,
+    onAcceptAndSolve: (DoubtRequestDoc) -> Unit,
+    onMarkSolved: (DoubtRequestDoc) -> Unit,
+    onDecline: (DoubtRequestDoc) -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val pendingCount = remember(requests) {
+        requests.count { it.status == DoubtRequestDoc.STATUS_PENDING }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("incoming_solve_requests_section"),
+        shape = RoundedCornerShape(22.dp),
+        color = colors.cardSurface,
+        border = BorderStroke(1.dp, colors.goldBadgeBorder),
+        shadowElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.School,
+                        contentDescription = null,
+                        tint = colors.goldBright,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.connect_incoming_requests_title),
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                if (pendingCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.amberSurface)
+                            .border(1.dp, colors.amberBorder, RoundedCornerShape(50))
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.connect_incoming_requests_pending, pendingCount),
+                            color = colors.amber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            requests.forEach { req ->
+                val isPending = req.status == DoubtRequestDoc.STATUS_PENDING
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.deepInset)
+                        .border(1.dp, colors.insetBorder, RoundedCornerShape(16.dp))
+                        .padding(12.dp)
+                        .testTag("incoming_request_card_${req.id}"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.connect_request_from_label,
+                                req.senderName,
+                                req.doubtSubject
+                            ),
+                            color = colors.goldBright,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        RequestStatusChip(peerName = null, status = req.status)
+                    }
+
+                    if (req.doubtTopic.isNotBlank()) {
+                        Text(
+                            text = req.doubtTopic,
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (req.doubtDescription.isNotBlank()) {
+                        Text(
+                            text = req.doubtDescription,
+                            color = colors.textBody,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (req.note.isNotBlank()) {
+                        Text(
+                            text = "\"${req.note}\"",
+                            color = colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.gold)
+                                .clickable { onAcceptAndSolve(req) }
+                                .defaultMinSize(minHeight = 38.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("accept_solve_request_${req.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.connect_request_accept_solve),
+                                color = colors.textOnGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+
+                        if (isPending) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.buttonSurface)
+                                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(50))
+                                    .clickable { onDecline(req) }
+                                    .defaultMinSize(minHeight = 38.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .testTag("decline_request_${req.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.connect_request_decline),
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.checkFill)
+                                    .border(1.dp, colors.emerald.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                    .clickable { onMarkSolved(req) }
+                                    .defaultMinSize(minHeight = 38.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .testTag("mark_solved_request_${req.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.connect_request_mark_solved),
+                                    color = colors.emerald,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RequestPeerSolveDialog(
+    doubt: StudyDoubtDoc,
+    isGuest: Boolean,
+    currentUserId: String,
+    peers: List<ConnectPeerDoc>,
+    sentRequestsForDoubt: List<DoubtRequestDoc>,
+    onSendRequest: (peer: ConnectPeerDoc, note: String) -> Unit,
+    onSignInClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    var searchQuery by remember { mutableStateOf("") }
+    var noteInput by remember { mutableStateOf("") }
+
+    val availablePeers = remember(peers, currentUserId, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.US)
+        peers.filter { peer ->
+            peer.userId.isNotBlank() && peer.userId != currentUserId
+        }.filter { peer ->
+            q.isEmpty() ||
+                peer.displayName.lowercase(Locale.US).contains(q) ||
+                peer.studentClass.lowercase(Locale.US).contains(q) ||
+                peer.targetExam.lowercase(Locale.US).contains(q)
+        }
+    }
+    val sentByRecipient = remember(sentRequestsForDoubt) {
+        sentRequestsForDoubt.associateBy { it.recipientId }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardSurface,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.connect_request_modal_title),
+                    color = colors.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.testTag("request_peer_dialog_title")
+                )
+                Text(
+                    text = "${doubt.subject}: ${doubt.topic.ifBlank { doubt.description }}",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            if (isGuest) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.connect_request_guest_note),
+                        color = colors.textBody,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                    GoldButton(
+                        onClick = onSignInClick,
+                        cornerRadius = 14.dp,
+                        minHeight = 46.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("request_peer_signin_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_sign_in_google),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EmeraldTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = stringResource(R.string.connect_request_search_placeholder),
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.testTag("request_peer_search_input")
+                    )
+
+                    EmeraldTextField(
+                        value = noteInput,
+                        onValueChange = { noteInput = it },
+                        placeholder = stringResource(R.string.connect_request_note_placeholder),
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.testTag("request_peer_note_input")
+                    )
+
+                    if (availablePeers.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.deepInset)
+                                .border(1.dp, colors.insetBorder, RoundedCornerShape(14.dp))
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.connect_request_empty_peers),
+                                color = colors.textSecondary,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            availablePeers.forEach { peer ->
+                                val existingReq = sentByRecipient[peer.userId]
+                                val initial = peer.displayName.trim().firstOrNull()?.uppercase(Locale.US) ?: "S"
+                                val subline = listOf(peer.studentClass, peer.targetExam)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" • ")
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(colors.deepInset)
+                                        .border(1.dp, colors.insetBorder, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                                        .testTag("request_peer_row_${peer.userId}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.goldBadgeFill)
+                                                .border(1.dp, colors.goldBadgeBorder, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = initial,
+                                                color = colors.goldBright,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = peer.displayName,
+                                                color = colors.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val meta = buildString {
+                                                if (subline.isNotBlank()) append(subline)
+                                                if (peer.streak > 0) {
+                                                    if (isNotEmpty()) append(" • ")
+                                                    append("🔥 ${peer.streak}d")
+                                                }
+                                            }
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    color = colors.textSecondary,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    if (existingReq != null) {
+                                        RequestStatusChip(peerName = null, status = existingReq.status)
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(colors.gold)
+                                                .clickable {
+                                                    onSendRequest(peer, noteInput.trim())
+                                                }
+                                                .defaultMinSize(minHeight = 36.dp)
+                                                .padding(horizontal = 13.dp, vertical = 7.dp)
+                                                .testTag("send_peer_request_${peer.userId}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.connect_request_send_button),
+                                                color = colors.textOnGold,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("request_peer_dialog_close")
+            ) {
+                Text(
+                    text = stringResource(R.string.cd_close),
+                    color = colors.gold,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun RequestStatusChip(
+    peerName: String?,
+    status: String
+) {
+    val colors = NoorStudyThemeTokens.colors
+    val statusLabel = when (status) {
+        DoubtRequestDoc.STATUS_ACCEPTED -> stringResource(R.string.connect_status_accepted)
+        DoubtRequestDoc.STATUS_DECLINED -> stringResource(R.string.connect_status_declined)
+        DoubtRequestDoc.STATUS_SOLVED -> stringResource(R.string.connect_status_solved)
+        else -> stringResource(R.string.connect_status_pending)
+    }
+    val bgColor: Color
+    val borderColor: Color
+    val textColor: Color
+    when (status) {
+        DoubtRequestDoc.STATUS_ACCEPTED, DoubtRequestDoc.STATUS_SOLVED -> {
+            bgColor = colors.checkFill
+            borderColor = colors.emerald.copy(alpha = 0.35f)
+            textColor = colors.emerald
+        }
+        DoubtRequestDoc.STATUS_DECLINED -> {
+            bgColor = colors.danger.copy(alpha = 0.10f)
+            borderColor = colors.danger.copy(alpha = 0.35f)
+            textColor = colors.danger
+        }
+        else -> {
+            bgColor = colors.amberSurface
+            borderColor = colors.amberBorder
+            textColor = colors.amber
+        }
+    }
+    val text = if (!peerName.isNullOrBlank()) "$peerName • $statusLabel" else statusLabel
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

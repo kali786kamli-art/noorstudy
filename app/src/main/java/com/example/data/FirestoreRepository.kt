@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
+import com.example.util.IndiaTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -16,6 +17,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSource {
 
@@ -288,6 +292,65 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         )
     }
 
+    override fun observeConnectPeers(uid: String): Flow<List<ConnectPeerDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "connectPeers"
+        emitAll(
+            db.collection("connectPeers")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ConnectPeerDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.displayName.lowercase(Locale.US) }
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeIncomingDoubtRequests(uid: String): Flow<List<DoubtRequestDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "doubtRequests"
+        emitAll(
+            db.collection("doubtRequests")
+                .whereEqualTo("recipientId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DoubtRequestDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeSentDoubtRequests(uid: String): Flow<List<DoubtRequestDoc>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank" }
+        val path = "doubtRequests"
+        emitAll(
+            db.collection("doubtRequests")
+                .whereEqualTo("senderId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DoubtRequestDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    logIfActiveUser(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
     override suspend fun ensureUserInitialized(
         initialName: String?,
         initialEmail: String?
@@ -329,6 +392,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                 ref.set(payload).await()
                 seedDefaultUserCollections(uid)
             }
+            runCatching { syncPublicPeerDirectory(uid) }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -467,6 +531,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            runCatching { syncPublicPeerDirectory(uid) }
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
@@ -486,6 +551,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             val existing = ref.get().await()
             if (existing.exists()) {
                 ref.delete().await()
+                runCatching { syncPublicPeerDirectory(uid) }
                 Result.success(false)
             } else {
                 ref.set(
@@ -495,6 +561,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+                runCatching { syncPublicPeerDirectory(uid) }
                 Result.success(true)
             }
         } catch (e: CancellationException) {
@@ -580,6 +647,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            runCatching { syncPublicPeerDirectory(uid) }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -614,6 +682,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            runCatching { syncPublicPeerDirectory(uid) }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1024,7 +1093,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         photoPreset: String,
         photoLocalPath: String,
         videoLabel: String
-    ): Result<Unit> {
+    ): Result<String> {
         var docPath = "doubts"
         return try {
             val uid = requireUserId()
@@ -1060,7 +1129,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            Result.success(Unit)
+            Result.success(ref.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1193,6 +1262,97 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
         }
     }
 
+    override suspend fun sendDoubtSolveRequest(
+        doubt: StudyDoubtDoc,
+        recipient: ConnectPeerDoc,
+        senderName: String,
+        note: String
+    ): Result<Unit> {
+        var docPath = "doubtRequests"
+        return try {
+            val uid = requireUserId()
+            require(doubt.id.isNotBlank()) { "Doubt ID cannot be blank" }
+            val recipientId = recipient.userId.ifBlank { recipient.id }
+            require(recipientId.isNotBlank() && recipientId != uid) {
+                "Choose another student to send a solve request."
+            }
+            val safeSubject = doubt.subject.trim().takeIf { it in StudyDoubtDoc.SUBJECTS }
+                ?: StudyDoubtDoc.SUBJECT_PHYSICS
+            val safeTopic = doubt.topic.trim().take(100)
+            val safeDesc = doubt.description.trim().take(300).ifEmpty { "Study doubt" }
+            val safeSenderName = senderName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+            val safeRecipientName = recipient.displayName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+            val safeNote = note.trim().take(200)
+
+            val docId = "${doubt.id}_$recipientId"
+            val ref = db.collection("doubtRequests").document(docId)
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "doubtId" to doubt.id,
+                    "doubtSubject" to safeSubject,
+                    "doubtTopic" to safeTopic,
+                    "doubtDescription" to safeDesc,
+                    "senderId" to uid,
+                    "senderName" to safeSenderName,
+                    "recipientId" to recipientId,
+                    "recipientName" to safeRecipientName,
+                    "note" to safeNote,
+                    "status" to DoubtRequestDoc.STATUS_PENDING,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun respondToDoubtRequest(requestId: String, status: String): Result<Unit> {
+        var docPath = "doubtRequests/$requestId"
+        return try {
+            requireUserId()
+            require(requestId.isNotBlank()) { "Request ID cannot be blank" }
+            val normalized = status.trim().uppercase(Locale.US)
+            require(normalized in DoubtRequestDoc.VALID_STATUSES) { "Invalid request status" }
+            val ref = db.collection("doubtRequests").document(requestId)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "status" to normalized,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteDoubtRequest(requestId: String): Result<Unit> {
+        var docPath = "doubtRequests/$requestId"
+        return try {
+            requireUserId()
+            require(requestId.isNotBlank()) { "Request ID cannot be blank" }
+            val ref = db.collection("doubtRequests").document(requestId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun resetUserData(): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -1236,6 +1396,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             ).await()
 
             seedDefaultUserCollections(uid)
+            runCatching { syncPublicPeerDirectory(uid) }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1243,6 +1404,64 @@ class FirestoreRepository(private val db: FirebaseFirestore) : NoorStudyDataSour
             handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
+    }
+
+    private suspend fun syncPublicPeerDirectory(uid: String) {
+        val profile = userDoc(uid).get().await().toObject(UserProfileDoc::class.java) ?: return
+        val checkInKeys = userDoc(uid).collection("checkIns").get().await().documents
+            .mapNotNull { it.getString("dateKey")?.takeIf { key -> key.isNotBlank() } }
+            .toSet()
+
+        val streak = if (profile.showStreakPublicly) {
+            computeCurrentStreak(checkInKeys).coerceIn(0, 10000)
+        } else {
+            -1
+        }
+        val studentClass = if (profile.showClassPublicly) {
+            profile.studentClass.trim().take(60)
+        } else {
+            ""
+        }
+        val targetExam = if (profile.showClassPublicly) {
+            profile.targetExam.trim().take(80)
+        } else {
+            ""
+        }
+        val displayName = profile.displayName.trim().take(60)
+            .ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME }
+
+        db.collection("connectPeers").document(uid).set(
+            mapOf(
+                "userId" to uid,
+                "displayName" to displayName,
+                "studentClass" to studentClass,
+                "targetExam" to targetExam,
+                "streak" to streak,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    private fun computeCurrentStreak(checkInKeys: Set<String>): Int {
+        if (checkInKeys.isEmpty()) return 0
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = IndiaTime.TIME_ZONE
+        }
+        val cursor = IndiaTime.nowCalendar().apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (sdf.format(cursor.time) !in checkInKeys) {
+            cursor.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        var streak = 0
+        while (sdf.format(cursor.time) in checkInKeys) {
+            streak++
+            cursor.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return streak
     }
 
     private fun logIfActiveUser(

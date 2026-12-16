@@ -257,6 +257,53 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "folderName", "title", "fileType", "uriOrUrl", "localPath", "createdAt"]
+    },
+    "ConnectPeer": {
+      "title": "ConnectPeer",
+      "description": "Public non-PII student profile summary for Connect peer doubt solve requests.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "studentClass": { "type": "string" },
+        "targetExam": { "type": "string" },
+        "streak": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "studentClass", "targetExam", "streak", "updatedAt"]
+    },
+    "DoubtRequest": {
+      "title": "DoubtRequest",
+      "description": "Direct peer-to-peer request sent by a doubt author asking another app user to solve a doubt.",
+      "type": "object",
+      "properties": {
+        "doubtId": { "type": "string" },
+        "doubtSubject": { "type": "string" },
+        "doubtTopic": { "type": "string" },
+        "doubtDescription": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED", "SOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "doubtId",
+        "doubtSubject",
+        "doubtTopic",
+        "doubtDescription",
+        "senderId",
+        "senderName",
+        "recipientId",
+        "recipientName",
+        "note",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -303,6 +350,14 @@
     "/doubtSolutions/{solutionId}": {
       "schema": { "$ref": "#/entities/DoubtSolution" },
       "description": "Shared Connect solutions replying to community doubts."
+    },
+    "/connectPeers/{userId}": {
+      "schema": { "$ref": "#/entities/ConnectPeer" },
+      "description": "Public non-PII directory of signed-in students available for Connect solve requests."
+    },
+    "/doubtRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/DoubtRequest" },
+      "description": "Direct peer doubt solve requests scoped strictly to senderId and recipientId."
     }
   }
 }

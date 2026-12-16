@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,7 +24,9 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,7 +42,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,17 +53,19 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,13 +77,22 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.DailyStudyGoalDoc
 import com.example.ui.components.EmeraldCard
 import com.example.ui.components.EmeraldTextField
 import com.example.ui.components.GoldButton
-import com.example.ui.components.HeroEmeraldCard
 import com.example.ui.theme.NoorStudyThemeTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
 
 data class DayConsistencyItem(
     val dateKey: String,
@@ -78,8 +102,16 @@ data class DayConsistencyItem(
     val isCompleted: Boolean
 )
 
+private data class LocalMotivationVideo(
+    val id: String,
+    val title: String,
+    val localPath: String,
+    val addedAtMillis: Long
+)
+
 @Composable
 fun StudyBellScreen(
+    currentUserId: String,
     todayDateKey: String,
     dailyGoals: List<DailyStudyGoalDoc>,
     currentStreak: Int,
@@ -97,10 +129,34 @@ fun StudyBellScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var showAddGoalDialog by remember { mutableStateOf(false) }
+    var motivationVideos by remember(currentUserId) {
+        mutableStateOf(loadMotivationVideos(context, currentUserId))
+    }
+    var playingVideo by remember { mutableStateOf<LocalMotivationVideo?>(null) }
+
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    copyMotivationVideoToStorage(context, uri)
+                }
+                if (saved != null) {
+                    val updated = listOf(saved) + motivationVideos
+                    motivationVideos = updated
+                    saveMotivationVideos(context, currentUserId, updated)
+                }
+            }
+        }
+    }
 
     val ringAccent by animateColorAsState(
-        targetValue = if (isTappedToday) colors.emerald else colors.gold,
+        targetValue = if (isTappedToday) colors.bellGreen else colors.amberBright,
         animationSpec = tween(300),
         label = "ringAccent"
     )
@@ -110,104 +166,83 @@ fun StudyBellScreen(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Today's Study Goals Card (right ABOVE Tap Study Bell)
-        TodayStudyGoalsCard(
-            todayDateKey = todayDateKey,
-            goals = dailyGoals,
-            onOpenAddGoal = { showAddGoalDialog = true },
-            onToggleGoal = onToggleDailyGoal,
-            onDeleteGoal = onDeleteDailyGoal
-        )
-
-        // Hero Check-in Card
-        HeroEmeraldCard(contentPadding = PaddingValues(20.dp)) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                // Top-right Sound Toggle
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.buttonSurface)
-                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onToggleSound)
-                        .testTag("toggle_sound_button"),
-                    contentAlignment = Alignment.Center
+        // =================================================================
+        // DARK SLATE-NAVY STREAK HERO WITH CIRCULAR STUDY BELL BUTTON
+        // =================================================================
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(colors.darkHeroStart, colors.darkHeroEnd)
+                    )
+                )
+                .padding(18.dp)
+                .testTag("streak_hero_card")
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (soundEnabled) {
-                            Icons.AutoMirrored.Outlined.VolumeUp
-                        } else {
-                            Icons.AutoMirrored.Outlined.VolumeOff
-                        },
-                        contentDescription = stringResource(R.string.cd_toggle_sound),
-                        tint = if (soundEnabled) colors.emerald else colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = stringResource(R.string.bell_overline),
-                        color = colors.gold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = stringResource(R.string.bell_title),
-                        color = colors.textPrimary,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = stringResource(R.string.bell_subtitle),
-                        color = colors.textSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(26.dp))
-
-                    // Glowing Interactive Bell Circle
-                    Box(
-                        modifier = Modifier
-                            .size(196.dp)
-                            .drawBehind {
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            ringAccent.copy(alpha = 0.28f),
-                                            ringAccent.copy(alpha = 0.08f),
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    radius = size.minDimension / 2f
-                                )
-                            },
-                        contentAlignment = Alignment.Center
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
+                        Text(
+                            text = stringResource(R.string.streak_hero_overline),
+                            color = colors.amberBright.copy(alpha = 0.9f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = currentStreak.toString(),
+                                color = colors.amberBright,
+                                fontSize = 40.sp,
+                                fontWeight = FontWeight.Black,
+                                lineHeight = 42.sp,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            Text(
+                                text = "\uD83D\uDD25 Days",
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(bottom = 5.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.streak_hero_meta, bestStreak, totalDays),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    // Interactive Circular Study Bell Button
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .size(164.dp)
+                                .size(96.dp)
                                 .clip(CircleShape)
-                                .background(colors.deepInset)
-                                .border(4.dp, ringAccent, CircleShape)
+                                .background(
+                                    if (isTappedToday) {
+                                        colors.bellGreen.copy(alpha = 0.2f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.08f)
+                                    }
+                                )
+                                .border(3.dp, ringAccent, CircleShape)
                                 .semantics { contentDescription = bellButtonCd }
                                 .clickable(
                                     enabled = !isTappedToday,
@@ -215,53 +250,58 @@ fun StudyBellScreen(
                                     onClick = onRingStudyBell
                                 )
                                 .testTag("bell_button"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = null,
-                                tint = colors.gold,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = if (isTappedToday) {
-                                    stringResource(R.string.bell_ring_completed)
-                                } else {
-                                    stringResource(R.string.bell_ring_pending)
-                                },
-                                color = ringAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.9.sp,
-                                lineHeight = 17.sp,
-                                textAlign = TextAlign.Center
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isTappedToday) {
+                                        Icons.Rounded.Check
+                                    } else {
+                                        Icons.Outlined.Notifications
+                                    },
+                                    contentDescription = null,
+                                    tint = ringAccent,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = if (isTappedToday) "DONE" else "CHECK IN",
+                                    color = ringAccent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp
+                                )
+                            }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(26.dp))
-
-                    // Status Pill
+                // Bottom Hero Row: Status pill + Sound Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
                         modifier = Modifier
+                            .weight(1f)
                             .clip(RoundedCornerShape(50))
-                            .background(colors.cardSurface)
-                            .border(1.dp, colors.heroBorder, RoundedCornerShape(50))
-                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                            .background(Color.White.copy(alpha = 0.1f))
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
                             .testTag("bell_status"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (isTappedToday) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                tint = colors.emerald,
-                                modifier = Modifier.size(17.dp)
+                                tint = colors.bellGreen,
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
                         Text(
                             text = if (isTappedToday) {
@@ -269,10 +309,34 @@ fun StudyBellScreen(
                             } else {
                                 stringResource(R.string.bell_status_pending)
                             },
-                            color = if (isTappedToday) colors.textPrimary else colors.goldBright,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(onClick = onToggleSound)
+                            .testTag("toggle_sound_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (soundEnabled) {
+                                Icons.AutoMirrored.Outlined.VolumeUp
+                            } else {
+                                Icons.AutoMirrored.Outlined.VolumeOff
+                            },
+                            contentDescription = stringResource(R.string.cd_toggle_sound),
+                            tint = if (soundEnabled) colors.bellGreen else Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -290,7 +354,7 @@ fun StudyBellScreen(
                 label = stringResource(R.string.stat_current_streak),
                 value = currentStreak.toString(),
                 emoji = "\uD83D\uDD25",
-                valueColor = colors.gold,
+                valueColor = colors.amber,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -317,6 +381,15 @@ fun StudyBellScreen(
                     .testTag("stat_total_days")
             )
         }
+
+        // Today's Study Goals Card
+        TodayStudyGoalsCard(
+            todayDateKey = todayDateKey,
+            goals = dailyGoals,
+            onOpenAddGoal = { showAddGoalDialog = true },
+            onToggleGoal = onToggleDailyGoal,
+            onDeleteGoal = onDeleteDailyGoal
+        )
 
         // Last 7 Days Card (Interactive Tappable Consistency Boxes)
         EmeraldCard(contentPadding = PaddingValues(18.dp)) {
@@ -353,6 +426,173 @@ fun StudyBellScreen(
                 }
             }
         }
+
+        // =================================================================
+        // MOTIVATION VIDEOS CARD (Local Device Clips via Photo Picker)
+        // =================================================================
+        EmeraldCard(
+            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.testTag("motivation_videos_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.dangerSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VideoLibrary,
+                            contentDescription = null,
+                            tint = colors.danger,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(R.string.motivation_videos_title),
+                            color = colors.textPrimary,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = stringResource(R.string.motivation_videos_subtitle),
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 2
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(colors.dangerSoft)
+                        .clickable {
+                            videoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        }
+                        .defaultMinSize(minHeight = 38.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("motivation_add_video_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.motivation_add_video),
+                        color = colors.danger,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (motivationVideos.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.deepInset)
+                        .border(1.dp, colors.insetBorder, RoundedCornerShape(12.dp))
+                        .padding(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = stringResource(R.string.motivation_empty_title),
+                            color = colors.textPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(R.string.motivation_empty_subtitle),
+                            color = colors.textSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    motivationVideos.forEach { clip ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.deepInset)
+                                .border(1.dp, colors.insetBorder, RoundedCornerShape(12.dp))
+                                .clickable { playingVideo = clip }
+                                .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                                .testTag("motivation_video_row_${clip.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.dangerSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PlayArrow,
+                                    contentDescription = stringResource(R.string.motivation_play_video),
+                                    tint = colors.danger,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = clip.title,
+                                    color = colors.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.motivation_play_video),
+                                    color = colors.danger,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    runCatching { File(clip.localPath).delete() }
+                                    val updated = motivationVideos.filterNot { it.id == clip.id }
+                                    motivationVideos = updated
+                                    saveMotivationVideos(context, currentUserId, updated)
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = stringResource(R.string.motivation_delete_video),
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showAddGoalDialog) {
@@ -364,6 +604,180 @@ fun StudyBellScreen(
             }
         )
     }
+
+    val activeVideo = playingVideo
+    if (activeVideo != null) {
+        MotivationVideoPlayerDialog(
+            video = activeVideo,
+            onDismiss = { playingVideo = null }
+        )
+    }
+}
+
+@Composable
+private fun MotivationVideoPlayerDialog(
+    video: LocalMotivationVideo,
+    onDismiss: () -> Unit
+) {
+    val colors = NoorStudyThemeTokens.colors
+    var playbackError by remember { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.94f))
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = video.title,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_close),
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                if (playbackError) {
+                    Text(
+                        text = stringResource(R.string.motivation_video_error),
+                        color = colors.amberBright,
+                        fontSize = 13.5.sp,
+                        textAlign = TextAlign.Center
+                    )
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                val controller = MediaController(ctx)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                setVideoPath(video.localPath)
+                                setOnPreparedListener { mp ->
+                                    mp.isLooping = false
+                                    start()
+                                }
+                                setOnErrorListener { _, _, _ ->
+                                    playbackError = true
+                                    true
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val PREFS_MOTIVATION_VIDEOS = "noorstudy_motivation_videos"
+
+private fun loadMotivationVideos(context: Context, userId: String): List<LocalMotivationVideo> {
+    val prefs = context.applicationContext.getSharedPreferences(PREFS_MOTIVATION_VIDEOS, Context.MODE_PRIVATE)
+    val raw = prefs.getString("videos_$userId", null) ?: return emptyList()
+    return runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            val path = obj.optString("localPath", "")
+            if (path.isBlank() || !File(path).exists()) return@mapNotNull null
+            LocalMotivationVideo(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Study Clip"),
+                localPath = path,
+                addedAtMillis = obj.optLong("addedAtMillis", 0L)
+            )
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveMotivationVideos(
+    context: Context,
+    userId: String,
+    videos: List<LocalMotivationVideo>
+) {
+    val arr = JSONArray()
+    videos.forEach { v ->
+        arr.put(
+            JSONObject().apply {
+                put("id", v.id)
+                put("title", v.title)
+                put("localPath", v.localPath)
+                put("addedAtMillis", v.addedAtMillis)
+            }
+        )
+    }
+    context.applicationContext
+        .getSharedPreferences(PREFS_MOTIVATION_VIDEOS, Context.MODE_PRIVATE)
+        .edit()
+        .putString("videos_$userId", arr.toString())
+        .apply()
+}
+
+private fun copyMotivationVideoToStorage(context: Context, uri: Uri): LocalMotivationVideo? {
+    return runCatching {
+        val dir = File(context.filesDir, "motivation_videos").apply { mkdirs() }
+        val id = UUID.randomUUID().toString()
+        val displayName = context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else {
+                null
+            }
+        }?.trim()?.takeIf { it.isNotEmpty() } ?: "Study Motivation Clip"
+        val target = File(dir, "clip_${System.currentTimeMillis()}.mp4")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            target.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        } ?: return null
+        LocalMotivationVideo(
+            id = id,
+            title = displayName,
+            localPath = target.absolutePath,
+            addedAtMillis = System.currentTimeMillis()
+        )
+    }.getOrNull()
 }
 
 @Composable
@@ -468,7 +882,6 @@ private fun TodayStudyGoalsCard(
                 )
             }
         } else {
-            // Goal Progress Counter & Animated Bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

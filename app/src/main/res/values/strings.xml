@@ -140,47 +140,23 @@
     <string name="profile_guest_badge">Guest mode • Saved locally on this device</string>
     <string name="btn_sign_in_google">Sign in with Google</string>
 
-    <!-- AI Study Helper (Full-Screen Page) -->
+    <!-- AI Study Helper (Full-Screen Text Chat) -->
     <string name="btn_ai_chat">AI Chat</string>
     <string name="timer_ai_greeting">Hello, %1$s</string>
-    <string name="timer_ai_hint">Chat, generate diagrams, or set exact timers</string>
+    <string name="timer_ai_hint">Chat, get study links, or set timers</string>
     <string name="ai_chat_title">AI Mentor</string>
-    <string name="ai_chat_subtitle">General study &amp; Spoken English with voice</string>
-    <string name="ai_mode_general">General Study</string>
-    <string name="ai_mode_spoken_english">Spoken English</string>
-    <string name="ai_english_level_beginner">Beginner</string>
-    <string name="ai_english_level_intermediate">Intermediate</string>
-    <string name="ai_english_level_advanced">Advanced</string>
-    <string name="ai_voice_on">Voice On</string>
-    <string name="ai_voice_off">Voice Off</string>
-    <string name="ai_action_listen">Listen</string>
-    <string name="ai_action_stop_voice">Stop</string>
-    <string name="ai_speaking_now">Speaking…</string>
-    <string name="ai_tts_unavailable">Text-to-Speech voice is not available on this device. Install Google Speech Services in Play Store to enable voice replies.</string>
-    <string name="ai_voice_prompt_english">Speak in English to practice…</string>
-    <string name="ai_voice_prompt_general">Speak your study question…</string>
-    <string name="ai_voice_unavailable">Voice input is not installed on this device. You can type your reply below.</string>
-    <string name="ai_english_welcome_message">Welcome to Spoken English Practice (%1$s)! Tap the Mic button to speak or type a sentence below. I will reply naturally, gently fix grammar, and read answers aloud when Voice is On.</string>
-    <string name="ai_english_placeholder">Type or tap Mic to speak in English…</string>
-    <string name="ai_english_chip_daily">Daily Conversation</string>
-    <string name="ai_english_chip_interview">Interview Prep</string>
-    <string name="ai_english_chip_grammar">Fix My Grammar</string>
-    <string name="ai_english_chip_roleplay">Roleplay Chat</string>
-    <string name="ai_welcome_message">Welcome! I am your AI Mentor. Ask me to explain tough concepts simply, share trusted study links, generate labeled study diagrams, run quick quizzes, or set exact countdown timers. What are we studying today?</string>
+    <string name="ai_chat_subtitle">Always-on text chat, study links &amp; timers</string>
+    <string name="ai_welcome_message">Welcome! I am your AI Mentor. Ask any study doubt, get clear bullet-point explanations, trusted NCERT &amp; Khan Academy links, quick quizzes, or set live countdown timers. What are we studying today?</string>
     <string name="ai_thinking">Thinking fast...</string>
     <string name="ai_streaming_live">Typing live...</string>
-    <string name="ai_generating_image">Creating study diagram / image...</string>
-    <string name="ai_image_mode_banner">Image Mode ON — describe any study diagram, concept visual, or illustration</string>
-    <string name="ai_chat_placeholder">Ask any study doubt, quiz me, or describe a diagram...</string>
-    <string name="ai_image_placeholder">Describe the study diagram or image...</string>
+    <string name="ai_chat_placeholder">Ask any study question or chat...</string>
     <string name="ai_chip_explain_simply">Explain Simply</string>
     <string name="ai_chip_study_links">Study Links &amp; Resources</string>
-    <string name="ai_chip_create_diagram">Create Diagram/Image</string>
     <string name="ai_chip_quick_quiz">Quick Quiz</string>
+    <string name="ai_chip_study_plan">Study Plan &amp; Timer</string>
     <string name="ai_study_resources_label">STUDY LINKS &amp; RESOURCES</string>
     <string name="cd_open_study_link">Open study link</string>
     <string name="ai_tap_view_live_timer">Tap to view live countdown →</string>
-    <string name="ai_tap_preview_image">Tap image to view full screen</string>
     <string name="ai_new_chat">New Chat</string>
     <string name="ai_chat_history_title">Chat History</string>
     <string name="ai_chat_history_empty">No saved chats yet. Start a conversation!</string>
@@ -192,11 +168,6 @@
     <string name="cd_ai_new_chat">Start new chat</string>
     <string name="cd_ai_delete_chat">Delete current chat</string>
     <string name="cd_ai_history">Chat history</string>
-    <string name="cd_ai_image_mode">Toggle AI image generator mode</string>
-    <string name="cd_ai_voice_input">Speak using voice input</string>
-    <string name="cd_ai_auto_voice">Toggle automatic voice playback</string>
-    <string name="cd_listen_message">Read reply aloud</string>
-    <string name="cd_ai_generated_image">AI generated image</string>
     <string name="cd_copy_message">Copy reply</string>
     <string name="cd_delete_message">Delete message</string>
     <string name="cd_send_message">Send message</string>
@@ -265,30 +236,40 @@
     <string name="cd_delete_goal">Delete daily goal</string>
     <string name="msg_goals_streak_unlocked">All daily goals done! Today\'s Study Streak locked!</string>
 
-    <!-- Home 5-Block Study Hub & Open Canvas Countdown -->
+    <!-- Home Horizontal Compartments & Open Canvas Countdown -->
+    <string name="app_header_subtitle">Global Study, Habit &amp; Peer Learning</string>
     <string name="home_study_blocks_label">STUDY WORKSPACE</string>
+    <string name="block_dual_cal_title">Dual Calendar</string>
+    <string name="block_dual_cal_badge">Hijri + Normal</string>
+    <string name="block_dual_cal_subtitle">Side-by-side Hijri &amp; Gregorian calendar with dates &amp; events</string>
     <string name="block_ai_title">AI Mentor</string>
-    <string name="block_ai_badge">General &amp; English</string>
-    <string name="block_ai_subtitle">Doubt help, quizzes &amp; spoken English levels with voice</string>
+    <string name="block_ai_badge">Text Chat</string>
+    <string name="block_ai_subtitle">Instant study chat, trusted links, quizzes &amp; timers</string>
     <string name="block_todo_title">To-Do List</string>
     <string name="block_todo_badge">%1$d tasks</string>
     <string name="block_todo_subtitle">Horizontal Gregorian &amp; Hijri strip with daily tasks</string>
-    <string name="block_calendar_title">Calendar</string>
+    <string name="block_calendar_title">Dual Calendar</string>
+    <string name="block_notes_folders_title">Notes &amp; Study Folders</string>
+    <string name="block_notes_folders_badge">%1$d items</string>
+    <string name="block_notes_folders_subtitle">Organized notes, PYQs, PDFs &amp; subject folders</string>
+    <string name="tab_notes_pyqs">Notes &amp; PYQs</string>
+    <string name="tab_study_folders">Study Folders</string>
     <string name="block_notes_title">Notes &amp; PYQs</string>
     <string name="block_notes_badge">%1$d items</string>
     <string name="block_notes_subtitle">Organized notes &amp; previous year exam questions</string>
     <string name="block_notes_count_subtitle">%1$d notes • Subjects &amp; PYQs</string>
     <string name="block_goal_streak_title">Goal &amp; Streak</string>
-    <string name="block_goal_streak_subtitle">Daily habits, auto-bell &amp; backdate check-in</string>
+    <string name="block_goal_streak_subtitle">Daily goals, study bell &amp; motivation clips</string>
     <string name="block_goal_done_badge">%1$d/%2$d done</string>
     <string name="block_complete_next_goal">+ Complete Next Goal</string>
+    <string name="block_quick_check_short">+1 Goal</string>
     <string name="block_folders_title">Folders</string>
     <string name="block_folders_subtitle">Create folders &amp; save notes, PDFs, and images</string>
     <string name="block_folders_count_badge">%1$d folders</string>
     <string name="block_folders_files_summary">%1$d folders • %2$d items</string>
     <string name="block_folders_badge">%1$d files</string>
     <string name="block_quick_checkin">+1 Check-In</string>
-    <string name="block_checked_in_done">✓ All Goals Done</string>
+    <string name="block_checked_in_done">✓ Done</string>
     <string name="msg_next_goal_completed">Daily goal completed! Keep going!</string>
     <string name="home_live_countdown_label">LIVE COUNTDOWN</string>
     <string name="home_edit_timer">Edit Timer</string>
@@ -298,6 +279,29 @@
     <string name="pill_guest_mode">Guest</string>
     <string name="pill_cloud_synced">Google</string>
     <string name="cd_back_home">Back to Home</string>
+
+    <!-- Side-by-Side Dual Calendar -->
+    <string name="dual_cal_hijri_title">Hijri Calendar</string>
+    <string name="dual_cal_gregorian_title">Gregorian Calendar</string>
+    <string name="dual_cal_selected_day_label">SELECTED DAY</string>
+    <string name="dual_cal_events_on_day">Events &amp; Tasks on this day</string>
+    <string name="dual_cal_no_events_on_day">No tasks or countdown events on this date yet.</string>
+    <string name="dual_cal_add_task_cta">+ Add Task</string>
+    <string name="dual_cal_add_event_cta">+ Add Event</string>
+    <string name="dual_cal_event_badge">Event</string>
+
+    <!-- Goal & Streak Hero + Motivation Videos -->
+    <string name="streak_hero_overline">CURRENT STUDY STREAK</string>
+    <string name="streak_hero_days">%1$d Days</string>
+    <string name="streak_hero_meta">Best %1$d days • %2$d total check-ins</string>
+    <string name="motivation_videos_title">Motivation Videos</string>
+    <string name="motivation_videos_subtitle">Save short study clips from your device for instant focus boosts</string>
+    <string name="motivation_add_video">+ Add Video</string>
+    <string name="motivation_empty_title">No motivation clips saved yet</string>
+    <string name="motivation_empty_subtitle">Tap "+ Add Video" to pick a short motivational video from your device gallery.</string>
+    <string name="motivation_play_video">Play</string>
+    <string name="motivation_delete_video">Delete video</string>
+    <string name="motivation_video_error">Unable to play this video clip on your device.</string>
 
     <!-- Study Folders (5th Block) -->
     <string name="folders_header_title">Your Study Folders</string>
@@ -373,4 +377,29 @@
     <string name="connect_profile_not_set">Not set</string>
     <string name="msg_doubt_posted">Doubt posted to Connect!</string>
     <string name="msg_solution_posted">Reply posted!</string>
+    <string name="connect_request_peer_button">Request Peer</string>
+    <string name="connect_request_peer_cta">Send Solve Request</string>
+    <string name="connect_posted_prompt_title">Doubt posted! Need a faster answer?</string>
+    <string name="connect_posted_prompt_subtitle">Pick a student in Connect and send a direct request asking them to solve your doubt.</string>
+    <string name="connect_request_modal_title">Request a Peer to Solve</string>
+    <string name="connect_request_search_placeholder">Search students by name, class, or exam…</string>
+    <string name="connect_request_note_placeholder">Add an optional short note (e.g. Please help before test)</string>
+    <string name="connect_request_send_button">Send</string>
+    <string name="connect_request_sent_badge">Requested</string>
+    <string name="connect_request_empty_peers">No other signed-in students found yet. Ask classmates to sign in with Google on NoorStudy.</string>
+    <string name="connect_request_guest_note">Sign in with Google to see app students and send direct doubt solve requests.</string>
+    <string name="connect_incoming_requests_title">Solve Requests for You</string>
+    <string name="connect_incoming_requests_pending">%1$d Pending</string>
+    <string name="connect_request_accept_solve">Accept &amp; Solve</string>
+    <string name="connect_request_decline">Decline</string>
+    <string name="connect_request_mark_solved">Mark Solved</string>
+    <string name="connect_request_from_label">From %1$s • %2$s</string>
+    <string name="connect_requested_peers_label">Solve Requests Sent</string>
+    <string name="connect_status_pending">Pending</string>
+    <string name="connect_status_accepted">Accepted</string>
+    <string name="connect_status_declined">Declined</string>
+    <string name="connect_status_solved">Solved</string>
+    <string name="msg_solve_request_sent">Solve request sent!</string>
+    <string name="msg_solve_request_accepted">Request accepted! Write your solution below.</string>
+    <string name="msg_solve_request_declined">Request declined.</string>
 </resources>

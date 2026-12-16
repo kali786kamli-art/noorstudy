@@ -82,6 +82,12 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
     override fun observeDoubtSolutions(uid: String): Flow<List<DoubtSolutionDoc>> = doubtSolutionsFlow.asStateFlow()
     override fun observeStudyFolders(uid: String): Flow<List<StudyFolderDoc>> = studyFoldersFlow.asStateFlow()
     override fun observeStudyFiles(uid: String): Flow<List<StudyFileDoc>> = studyFilesFlow.asStateFlow()
+    override fun observeConnectPeers(uid: String): Flow<List<ConnectPeerDoc>> =
+        MutableStateFlow<List<ConnectPeerDoc>>(emptyList()).asStateFlow()
+    override fun observeIncomingDoubtRequests(uid: String): Flow<List<DoubtRequestDoc>> =
+        MutableStateFlow<List<DoubtRequestDoc>>(emptyList()).asStateFlow()
+    override fun observeSentDoubtRequests(uid: String): Flow<List<DoubtRequestDoc>> =
+        MutableStateFlow<List<DoubtRequestDoc>>(emptyList()).asStateFlow()
 
     override suspend fun ensureUserInitialized(
         initialName: String?,
@@ -507,7 +513,7 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         photoPreset: String,
         photoLocalPath: String,
         videoLabel: String
-    ): Result<Unit> {
+    ): Result<String> {
         val cleanDesc = description.trim().take(2000)
         if (cleanDesc.isEmpty()) {
             return Result.failure(IllegalArgumentException("Please describe your doubt."))
@@ -515,8 +521,9 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         val safeSubject = subject.trim().takeIf { it in StudyDoubtDoc.SUBJECTS }
             ?: StudyDoubtDoc.SUBJECT_PHYSICS
         val now = Timestamp(Date())
+        val doubtId = UUID.randomUUID().toString()
         val doubt = StudyDoubtDoc(
-            id = UUID.randomUUID().toString(),
+            id = doubtId,
             authorId = "guest",
             authorName = authorName.trim().take(60).ifEmpty { UserProfileDoc.DEFAULT_DISPLAY_NAME },
             authorStreak = authorStreak.coerceIn(-1, 10000),
@@ -535,7 +542,7 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         val updated = listOf(doubt) + doubtsFlow.value
         saveDoubtsToDisk(updated)
         doubtsFlow.value = updated
-        return Result.success(Unit)
+        return Result.success(doubtId)
     }
 
     override suspend fun toggleDoubtUpvote(
@@ -611,6 +618,27 @@ class LocalGuestRepository(context: Context) : NoorStudyDataSource {
         val updated = doubtSolutionsFlow.value.filterNot { it.id == solutionId }
         saveDoubtSolutionsToDisk(updated)
         doubtSolutionsFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun sendDoubtSolveRequest(
+        doubt: StudyDoubtDoc,
+        recipient: ConnectPeerDoc,
+        senderName: String,
+        note: String
+    ): Result<Unit> {
+        return Result.failure(
+            IllegalStateException("Sign in with Google to send doubt solve requests to other app users.")
+        )
+    }
+
+    override suspend fun respondToDoubtRequest(requestId: String, status: String): Result<Unit> {
+        return Result.failure(
+            IllegalStateException("Sign in with Google to manage peer doubt requests.")
+        )
+    }
+
+    override suspend fun deleteDoubtRequest(requestId: String): Result<Unit> {
         return Result.success(Unit)
     }
 
