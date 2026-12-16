@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,9 +65,6 @@ fun HomeWorkspaceScreen(
     todayDateKey: String,
     hijriDayOffset: Int,
     todoTasksCount: Int,
-    notesCount: Int,
-    studyFoldersCount: Int,
-    studyFilesCount: Int,
     completedGoalsCount: Int,
     totalGoalsCount: Int,
     isCheckedInToday: Boolean,
@@ -79,7 +75,6 @@ fun HomeWorkspaceScreen(
     onOpenDualCalendar: () -> Unit,
     onOpenAiHelper: () -> Unit,
     onOpenTodoList: () -> Unit,
-    onOpenNotesAndFolders: () -> Unit,
     onOpenGoalStreak: () -> Unit,
     onQuickCompleteNextGoal: () -> Unit,
     onUpdateMainCountdown: (name: String, dateIsoLocal: String) -> Unit,
@@ -109,8 +104,6 @@ fun HomeWorkspaceScreen(
         isCheckedInToday
     }
 
-    val combinedNotesAndFilesCount = notesCount + studyFilesCount
-
     val pulseTransition = rememberInfiniteTransition(label = "live_countdown_dot")
     val liveDotAlpha by pulseTransition.animateFloat(
         initialValue = 0.35f,
@@ -124,40 +117,40 @@ fun HomeWorkspaceScreen(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // =================================================================
-        // TOP HALF: 5 Horizontal Full-Width Study Compartments
+        // TOP HALF: Strictly 4 Sleek Horizontal Full-Width Study Compartments
         // =================================================================
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Bottom
             ) {
                 Text(
                     text = stringResource(R.string.home_study_blocks_label),
                     color = colors.textMuted,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.9.sp
                 )
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = todayDateText,
-                        color = colors.textBody,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                     if (hijriPillText.isNotEmpty()) {
                         Text(
                             text = hijriPillText,
                             color = colors.emerald,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                     }
@@ -172,8 +165,8 @@ fun HomeWorkspaceScreen(
                 title = stringResource(R.string.block_dual_cal_title),
                 subtitle = stringResource(R.string.block_dual_cal_subtitle),
                 badgeText = stringResource(R.string.block_dual_cal_badge),
-                badgeBg = colors.skySoft,
-                badgeTint = colors.sky,
+                badgeBg = colors.checkFill,
+                badgeTint = colors.emerald,
                 onClick = onOpenDualCalendar,
                 modifier = Modifier.testTag("home_block_dual_calendar")
             )
@@ -186,8 +179,8 @@ fun HomeWorkspaceScreen(
                 title = stringResource(R.string.block_ai_title),
                 subtitle = stringResource(R.string.block_ai_subtitle),
                 badgeText = stringResource(R.string.block_ai_badge),
-                badgeBg = colors.goldBadgeFill,
-                badgeTint = colors.gold,
+                badgeBg = colors.buttonSurface,
+                badgeTint = colors.textPrimary,
                 onClick = onOpenAiHelper,
                 modifier = Modifier.testTag("home_block_ai")
             )
@@ -200,31 +193,13 @@ fun HomeWorkspaceScreen(
                 title = stringResource(R.string.block_todo_title),
                 subtitle = stringResource(R.string.block_todo_subtitle),
                 badgeText = stringResource(R.string.block_todo_badge, todoTasksCount),
-                badgeBg = colors.purpleSoft,
-                badgeTint = colors.purple,
+                badgeBg = colors.buttonSurface,
+                badgeTint = colors.textPrimary,
                 onClick = onOpenTodoList,
                 modifier = Modifier.testTag("home_block_calendar")
             )
 
-            // 4. Notes & Study Folders
-            HorizontalCompartmentRow(
-                icon = Icons.Outlined.FolderOpen,
-                iconBg = colors.checkFill,
-                iconTint = colors.emerald,
-                title = stringResource(R.string.block_notes_folders_title),
-                subtitle = stringResource(R.string.block_notes_folders_subtitle),
-                badgeText = if (combinedNotesAndFilesCount > 0) {
-                    stringResource(R.string.block_notes_folders_badge, combinedNotesAndFilesCount)
-                } else {
-                    stringResource(R.string.block_folders_count_badge, studyFoldersCount)
-                },
-                badgeBg = colors.checkFill,
-                badgeTint = colors.emerald,
-                onClick = onOpenNotesAndFolders,
-                modifier = Modifier.testTag("home_block_notes")
-            )
-
-            // 5. Goal & Streak (with quick inline +1 goal action)
+            // 4. Goal & Streak (with quick inline +1 Goal action)
             HorizontalCompartmentRow(
                 icon = Icons.Outlined.TrackChanges,
                 iconBg = colors.amberSurface,
@@ -332,7 +307,7 @@ fun HomeWorkspaceScreen(
                     Text(
                         text = eventName,
                         color = colors.textPrimary,
-                        fontSize = 24.sp,
+                        fontSize = 25.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -468,8 +443,8 @@ private fun HorizontalCompartmentRow(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 70.dp),
-        shape = RoundedCornerShape(18.dp),
+            .defaultMinSize(minHeight = 76.dp),
+        shape = RoundedCornerShape(22.dp),
         color = colors.cardSurface,
         border = BorderStroke(1.dp, colors.cardBorder),
         shadowElevation = 1.dp
@@ -477,7 +452,7 @@ private fun HorizontalCompartmentRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -503,7 +478,7 @@ private fun HorizontalCompartmentRow(
                 Text(
                     text = title,
                     color = colors.textPrimary,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -517,51 +492,51 @@ private fun HorizontalCompartmentRow(
                 )
             }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(badgeBg)
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        color = badgeTint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-
                 if (actionLabel != null && onActionClick != null) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(actionBg)
                             .clickable(onClick = onActionClick)
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                             .testTag("home_quick_checkin_button")
                     ) {
                         Text(
                             text = actionLabel,
                             color = actionTint,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(badgeBg)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = badgeTint,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                     }
                 }
-            }
 
-            Icon(
-                imageVector = Icons.Outlined.ChevronRight,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(18.dp)
-            )
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -582,7 +557,7 @@ private fun OpenCountdownUnit(
         Text(
             text = value,
             color = valueColor,
-            fontSize = 29.sp,
+            fontSize = 28.sp,
             fontWeight = FontWeight.Black,
             style = TextStyle(fontFeatureSettings = "tnum"),
             textAlign = TextAlign.Center,

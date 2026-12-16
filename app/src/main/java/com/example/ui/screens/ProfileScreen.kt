@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PersonOutline
@@ -102,6 +104,8 @@ fun ProfileScreen(
     onSwitchToGuest: () -> Unit,
     onSignOut: () -> Unit,
     onResetAllData: () -> Unit,
+    notesAndFilesCount: Int = 0,
+    onOpenNotesAndFolders: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = NoorStudyThemeTokens.colors
@@ -435,6 +439,70 @@ fun ProfileScreen(
                     text = stringResource(R.string.btn_save_profile),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // Quick Access to Notes, PYQs & Study Folders
+        EmeraldCard(contentPadding = PaddingValues(16.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenNotesAndFolders)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("profile_open_notes_folders"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.checkFill),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOpen,
+                        contentDescription = null,
+                        tint = colors.emerald,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.block_notes_folders_title),
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.block_notes_folders_subtitle),
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.checkFill)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.block_notes_folders_badge, notesAndFilesCount),
+                        color = colors.emerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

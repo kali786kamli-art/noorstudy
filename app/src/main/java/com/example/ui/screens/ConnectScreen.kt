@@ -1818,13 +1818,13 @@ private fun IncomingSolveRequestsSection(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(colors.amberSurface)
-                            .border(1.dp, colors.amberBorder, RoundedCornerShape(50))
+                            .background(colors.purpleSoft)
+                            .border(1.dp, colors.purple.copy(alpha = 0.28f), RoundedCornerShape(50))
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.connect_incoming_requests_pending, pendingCount),
-                            color = colors.amber,
+                            color = colors.purple,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -2230,9 +2230,9 @@ private fun RequestStatusChip(
             textColor = colors.danger
         }
         else -> {
-            bgColor = colors.amberSurface
-            borderColor = colors.amberBorder
-            textColor = colors.amber
+            bgColor = colors.purpleSoft
+            borderColor = colors.purple.copy(alpha = 0.28f)
+            textColor = colors.purple
         }
     }
     val text = if (!peerName.isNullOrBlank()) "$peerName • $statusLabel" else statusLabel

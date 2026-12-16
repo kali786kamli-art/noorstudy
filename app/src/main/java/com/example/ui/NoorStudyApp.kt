@@ -342,9 +342,6 @@ fun NoorStudyApp(
                             todayDateKey = uiState.todayDateKey,
                             hijriDayOffset = uiState.hijriDayOffset,
                             todoTasksCount = uiState.todoTasks.size,
-                            notesCount = uiState.notes.size,
-                            studyFoldersCount = uiState.studyFolders.size,
-                            studyFilesCount = uiState.studyFiles.size,
                             completedGoalsCount = completedGoalsToday,
                             totalGoalsCount = uiState.dailyStudyGoals.size,
                             isCheckedInToday = uiState.streakStats.isTappedToday,
@@ -355,7 +352,6 @@ fun NoorStudyApp(
                             onOpenDualCalendar = { activeToolPanel = HomeToolPanel.DUAL_CALENDAR },
                             onOpenAiHelper = { showAiChat = true },
                             onOpenTodoList = { activeToolPanel = HomeToolPanel.TODO_LIST },
-                            onOpenNotesAndFolders = { activeToolPanel = HomeToolPanel.NOTES_FOLDERS },
                             onOpenGoalStreak = { activeToolPanel = HomeToolPanel.GOAL_STREAK },
                             onQuickCompleteNextGoal = onQuickCompleteNextGoal,
                             onUpdateMainCountdown = onUpdateMainCountdown,
@@ -408,7 +404,9 @@ fun NoorStudyApp(
                             onSignInClick = onSignInClick,
                             onSwitchToGuest = onSwitchToGuest,
                             onSignOut = onSignOut,
-                            onResetAllData = onResetAllData
+                            onResetAllData = onResetAllData,
+                            notesAndFilesCount = uiState.notes.size + uiState.studyFiles.size,
+                            onOpenNotesAndFolders = { activeToolPanel = HomeToolPanel.NOTES_FOLDERS }
                         )
                     }
                 }

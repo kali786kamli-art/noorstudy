@@ -480,6 +480,7 @@ fun StudyBellScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(11.dp))
                         .background(colors.dangerSoft)
+                        .border(1.dp, colors.danger.copy(alpha = 0.25f), RoundedCornerShape(11.dp))
                         .clickable {
                             videoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
